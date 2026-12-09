@@ -1,0 +1,19 @@
+id: water_can
+title: Water can delivery
+service_type: water_can
+locales: [en-IN, ta-IN, hi-IN]
+
+greeting:
+  en-IN: "Hello, thanks for calling. You can order water cans here. How can I help you?"
+  ta-IN: "வணக்கம், அழைத்ததற்கு நன்றி. இங்கே தண்ணீர் கேன் ஆர்டர் செய்யலாம். நான் எப்படி உதவலாம்?"
+  hi-IN: "नमस्ते, कॉल करने के लिए धन्यवाद। यहाँ आप पानी का कैन ऑर्डर कर सकते हैं। मैं कैसे मदद करूँ?"
+
+# Slots are used from US-3 onward.
+slots:
+  - { name: quantity, prompt: "How many cans do you need?" }
+  - { name: address, prompt: "What is the delivery address?" }
+  - { name: time_window, prompt: "When should we deliver?", required: false }
+
+# Adapter bindings are wired in US-4 / US-5.
+storage: sheets
+fulfillment: [sheets, notify]

@@ -1,0 +1,24 @@
+"""StorageAdapter contract (LLD §10). Implemented from US-4 (Sheets) and the doctor pack (Postgres)."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Dict, Optional, Protocol
+
+
+@dataclass
+class RecordRef:
+    request_id: str
+    external_ref: Optional[str] = None
+
+
+class StorageAdapter(Protocol):
+    name: str
+    # Slot packs (doctor, car service) need atomic reserve; a pack that needs it
+    # on an adapter without it must fail at boot, not at call time.
+    supports_atomic_reserve: bool
+
+    async def create(self, rec: Dict[str, Any]) -> RecordRef: ...
+    async def get(self, request_id: str) -> Optional[Dict[str, Any]]: ...
+    async def update_status(self, request_id: str, status: str, external_ref: Optional[str] = None) -> None: ...
+    async def query(self, spec: Dict[str, Any]) -> list[Dict[str, Any]]: ...
+    async def reserve(self, slot_key: str) -> bool: ...

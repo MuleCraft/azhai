@@ -1,0 +1,30 @@
+"""Runtime settings, read from environment variables (see .env.example)."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Settings:
+    # Public base URL Twilio reaches us on, e.g. https://azhai.example.com
+    public_base_url: str = field(default_factory=lambda: os.getenv("PUBLIC_BASE_URL", "http://localhost:8000"))
+    twilio_auth_token: str = field(default_factory=lambda: os.getenv("TWILIO_AUTH_TOKEN", ""))
+    # Dev/test only. Never enable in production.
+    skip_signature: bool = field(default_factory=lambda: os.getenv("AZHAI_SKIP_SIGNATURE") == "1")
+
+    pack: str = field(default_factory=lambda: os.getenv("AZHAI_PACK", "water_can"))
+    default_locale: str = field(default_factory=lambda: os.getenv("AZHAI_DEFAULT_LOCALE", "en-IN"))
+
+    # BYO LLM: any OpenAI-compatible endpoint (OpenAI, Ollama, vLLM, gateways).
+    # With no key/base URL set, an echo LLM is used so the call path runs offline.
+    llm_base_url: str = field(default_factory=lambda: os.getenv("LLM_BASE_URL", ""))
+    llm_api_key: str = field(default_factory=lambda: os.getenv("LLM_API_KEY", ""))
+    llm_model: str = field(default_factory=lambda: os.getenv("LLM_MODEL", ""))
+
+    stt_provider: str = field(default_factory=lambda: os.getenv("STT_PROVIDER", "Deepgram"))
+    tts_provider: str = field(default_factory=lambda: os.getenv("TTS_PROVIDER", "Google"))
+
+
+def get_settings() -> Settings:
+    return Settings()
