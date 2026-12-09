@@ -11,12 +11,12 @@ US-1 skeleton: the number answers, greets in the caller's language, and streams 
 ## Run it locally
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
+python3.12 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 pytest                                   # tests run offline
 
 cp .env.example .env                      # set PUBLIC_BASE_URL and TWILIO_AUTH_TOKEN
-uvicorn core.app:app --port 8000
+uvicorn core.app:app --port 8000 --env-file .env
 ngrok http 8000                           # put the https URL in PUBLIC_BASE_URL
 ```
 
