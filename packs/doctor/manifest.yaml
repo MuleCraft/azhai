@@ -8,6 +8,10 @@ greeting:
   ta-IN: "வணக்கம், இது ஆரோக்யா குடும்ப மருத்துவமனை. டாக்டரைப் பார்க்க நேரம் பதிவு செய்யலாம். எந்த நாள் உங்களுக்கு வசதி?"
   hi-IN: "नमस्ते, यह आरोग्य फ़ैमिली क्लिनिक है। मैं डॉक्टर से मिलने का समय बुक कर सकती हूँ। कौन सा दिन ठीक रहेगा?"
 
+menu:
+  name: { en-IN: "a doctor appointment", ta-IN: "டாக்டர் அப்பாயின்ட்மென்ட்", hi-IN: "डॉक्टर से मिलने का समय" }
+  keywords: [doctor, appointment, clinic, hospital, டாக்டர், மருத்துவர், அப்பாயின்ட்மென்ட், கிளினிக், डॉक्टर, क्लिनिक]
+
 # No symptoms or other health details are collected (CLAUDE.md: no health data in the demo).
 slots:
   - { name: patient_name, prompt: "Who is the appointment for (patient's name)?" }

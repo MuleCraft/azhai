@@ -13,7 +13,9 @@ class Settings:
     # Dev/test only. Never enable in production.
     skip_signature: bool = field(default_factory=lambda: os.getenv("AZHAI_SKIP_SIGNATURE") == "1")
 
+    # One pack, or several comma-separated: then callers get a language + service menu (US-6).
     pack: str = field(default_factory=lambda: os.getenv("AZHAI_PACK", "water_can"))
+    menu_languages: str = field(default_factory=lambda: os.getenv("AZHAI_MENU_LANGUAGES", "ta-IN,en-IN"))
     default_locale: str = field(default_factory=lambda: os.getenv("AZHAI_DEFAULT_LOCALE", "en-IN"))
     tenant_id: str = field(default_factory=lambda: os.getenv("AZHAI_TENANT", "default"))
 

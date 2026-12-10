@@ -6,7 +6,7 @@ import json
 import logging
 import os
 from contextlib import asynccontextmanager
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 from xml.sax.saxutils import quoteattr
 
 from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
@@ -17,11 +17,13 @@ from adapters.storage.postgres import PostgresStorage
 from adapters.storage.sheets import SheetsStorage
 
 from .config import Settings, get_settings
+from .languages import supported, twiml_language_elements
 from .llm import make_llm
+from .menu import CallMenu, Step
 from .outbox import FulfillmentWorker, Outbox
 from .packs import Pack, load_pack
 from .tools import ToolRuntime
-from .turn_loop import Session, run_turn
+from .turn_loop import Session, run_turn, speak_seconds
 from .twilio_auth import is_valid
 
 log = logging.getLogger("azhai")
@@ -57,37 +59,65 @@ def make_fulfillment(settings: Settings, pack: Pack) -> Dict[str, Any]:
     return {name: available[name]() for name in pack.fulfillment}
 
 
+def pack_ids(settings: Settings) -> List[str]:
+    return [p.strip() for p in settings.pack.split(",") if p.strip()]
+
+
+class PackRuntime:
+    """Everything one pack needs at call time: its storage, outbox, tools and fulfillment worker."""
+
+    def __init__(self, settings: Settings, pack: Pack, storages: Dict[str, Any]) -> None:
+        kind = settings.storage_override or pack.storage
+        if kind not in storages:                         # packs bound to the same store share one instance
+            storages[kind] = make_storage(settings, pack)
+        self.pack, self.storage = pack, storages[kind]
+        if pack.shape == "slot" and not self.storage.supports_atomic_reserve:
+            raise RuntimeError(f"pack {pack.id} needs atomic reserve; '{self.storage.name}' storage cannot provide it")
+        self.outbox = Outbox()
+        self.tools = ToolRuntime(pack, self.storage, self.outbox, settings.tenant_id)
+        self.worker = FulfillmentWorker(self.outbox, make_fulfillment(settings, pack), self.storage)
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     # Our own INFO lines (call started, order captured, SMS) next to uvicorn's. No PII in them.
     logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO").upper(),
                         format="%(levelname)s:     %(name)s  %(message)s")
-    pack = load_pack(settings.pack)
+    packs = [load_pack(p) for p in pack_ids(settings)]
+    if not packs:
+        raise RuntimeError("AZHAI_PACK names no pack")
+    menu_mode = len(packs) > 1
+    languages = supported([c.strip() for c in settings.menu_languages.split(",") if c.strip()]) if menu_mode else []
     llm = make_llm(settings)
-    storage = make_storage(settings, pack)
-    outbox = Outbox()
-    runtime = ToolRuntime(pack, storage, outbox, settings.tenant_id)
-    worker = FulfillmentWorker(outbox, make_fulfillment(settings, pack), storage)
+    storages: Dict[str, Any] = {}
+    runtimes = {p.id: PackRuntime(settings, p, storages) for p in packs}
+    first = runtimes[packs[0].id]
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        start = getattr(storage, "start", None)
-        if start:
-            await start()
-        worker.start()
-        log.info("azhai ready: pack=%s storage=%s fulfillment=%s", pack.id, storage.name, pack.fulfillment)
+        for storage in storages.values():
+            start = getattr(storage, "start", None)
+            if start:
+                await start()
+        for rt in runtimes.values():
+            rt.worker.start()
+        log.info("azhai ready: packs=%s menu=%s storage=%s", [p.id for p in packs], languages or "off",
+                 {p.id: runtimes[p.id].storage.name for p in packs})
         yield
-        await worker.stop()
-        stop = getattr(storage, "stop", None)
-        if stop:
-            await stop()
+        for rt in runtimes.values():
+            await rt.worker.stop()
+        for storage in storages.values():
+            stop = getattr(storage, "stop", None)
+            if stop:
+                await stop()
 
     app = FastAPI(title="Azhai", version="0.1.0", lifespan=lifespan)
-    app.state.storage, app.state.outbox, app.state.worker = storage, outbox, worker
+    app.state.storage, app.state.outbox, app.state.worker = first.storage, first.outbox, first.worker
+    app.state.runtimes = runtimes
 
     @app.get("/healthz")
     async def healthz() -> dict:
-        return {"ok": True, "pack": pack.id}
+        return {"ok": True, "pack": ",".join(p.id for p in packs)}
 
     @app.post("/voice")
     async def voice(request: Request) -> Response:
@@ -97,15 +127,17 @@ def create_app() -> FastAPI:
         if not is_valid(settings, url, params, request.headers.get("X-Twilio-Signature")):
             return Response(status_code=403)
         ws_url = settings.public_base_url.rstrip("/").replace("http", "ws", 1) + "/ws"
-        greeting = pack.greeting_for(settings.default_locale)
-        twiml = (
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Connect>"
-            f"<ConversationRelay url={quoteattr(ws_url)} welcomeGreeting={quoteattr(greeting)} "
-            f"language={quoteattr(LANG_FOR_TWIML)} "
-            f"transcriptionProvider={quoteattr(settings.stt_provider)} "
-            f"ttsProvider={quoteattr(settings.tts_provider)} />"
-            "</Connect></Response>"
-        )
+        if menu_mode:
+            # No welcomeGreeting: the bilingual menu is spoken over the WebSocket, each line in its own language.
+            relay = (f"<ConversationRelay url={quoteattr(ws_url)} language={quoteattr(languages[0])} "
+                     f"dtmfDetection=\"true\">{twiml_language_elements(languages)}</ConversationRelay>")
+        else:
+            greeting = packs[0].greeting_for(settings.default_locale)
+            relay = (f"<ConversationRelay url={quoteattr(ws_url)} welcomeGreeting={quoteattr(greeting)} "
+                     f"language={quoteattr(LANG_FOR_TWIML)} "
+                     f"transcriptionProvider={quoteattr(settings.stt_provider)} "
+                     f"ttsProvider={quoteattr(settings.tts_provider)} />")
+        twiml = f"<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Connect>{relay}</Connect></Response>"
         return Response(content=twiml, media_type="text/xml")
 
     @app.websocket("/ws")
@@ -116,24 +148,54 @@ def create_app() -> FastAPI:
             return
         await websocket.accept()
         session: Optional[Session] = None
+        runtime: Optional[PackRuntime] = None
+        menu: Optional[CallMenu] = None
+        call: Dict[str, Any] = {}
         turn: Optional[asyncio.Task] = None
 
         async def send(msg: dict) -> None:
             await websocket.send_text(json.dumps(msg, ensure_ascii=False))
+
+        async def apply(step: Step) -> None:
+            """Speak the menu step; on a chosen service, hand the call to that pack."""
+            nonlocal session, runtime
+            for m in step.messages:
+                await send(m)
+            if step.pack:
+                runtime = runtimes[step.pack.id]
+                session = Session(call["sid"], menu.locale, step.pack, caller=call["from"])
+                greeting = step.pack.greeting_for(menu.locale)
+                session.history.append({"role": "assistant", "content": greeting})
+                await send({"type": "text", "token": greeting, "last": True})
+                log.info("call sid=%s routed to %s (%s)", call["sid"], step.pack.id, menu.locale)
+            if step.end:
+                await asyncio.sleep(speak_seconds(" ".join(m.get("token", "") for m in step.messages)))
+                await send({"type": "end", "handoffData": json.dumps({"reason": "menu_not_understood"})})
 
         try:
             while True:
                 msg: Dict = json.loads(await websocket.receive_text())
                 kind = msg.get("type")
                 if kind == "setup":
-                    session = Session(msg.get("callSid", ""), settings.default_locale, pack, caller=msg.get("from"))
-                    # The welcome greeting is spoken by Twilio; let the model know it already happened.
-                    session.history.append({"role": "assistant", "content": pack.greeting_for(settings.default_locale)})
-                    log.info("call started sid=%s", session.call_sid)
+                    call = {"sid": msg.get("callSid", ""), "from": msg.get("from")}
+                    log.info("call started sid=%s", call["sid"])
+                    if menu_mode:
+                        menu = CallMenu(packs, languages)
+                        await apply(menu.opening())
+                    else:
+                        runtime = first
+                        session = Session(call["sid"], settings.default_locale, packs[0], caller=call["from"])
+                        # The welcome greeting is spoken by Twilio; let the model know it already happened.
+                        session.history.append({"role": "assistant",
+                                                "content": packs[0].greeting_for(settings.default_locale)})
+                elif kind == "dtmf" and menu and session is None:
+                    await apply(menu.on_digit(str(msg.get("digit", ""))))
+                elif kind == "prompt" and menu and session is None:
+                    await apply(menu.on_speech(msg.get("voicePrompt", "")))
                 elif kind == "prompt" and session:
                     if turn and not turn.done():
                         turn.cancel()
-                    turn = asyncio.create_task(run_turn(session, msg.get("voicePrompt", ""), llm, send, runtime))
+                    turn = asyncio.create_task(run_turn(session, msg.get("voicePrompt", ""), llm, send, runtime.tools))
                 elif kind == "interrupt" and session:
                     if turn and not turn.done():
                         turn.cancel()

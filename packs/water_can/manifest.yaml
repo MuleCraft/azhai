@@ -8,6 +8,11 @@ greeting:
   ta-IN: "வணக்கம், அழைத்ததற்கு நன்றி. இங்கே தண்ணீர் கேன் ஆர்டர் செய்யலாம். நான் எப்படி உதவலாம்?"
   hi-IN: "नमस्ते, कॉल करने के लिए धन्यवाद। यहाँ आप पानी का कैन ऑर्डर कर सकते हैं। मैं कैसे मदद करूँ?"
 
+# How the call menu names this service (when one number serves several packs).
+menu:
+  name: { en-IN: "water can delivery", ta-IN: "தண்ணீர் கேன்", hi-IN: "पानी का कैन" }
+  keywords: [water, cans, water can, thanni, தண்ணீர், கேன், தண்ணி, पानी]
+
 # US-3: the agent collects these through the collect_slots tool; types and limits are checked by the engine.
 slots:
   - { name: customer_name, prompt: "What name should the order be under?" }

@@ -146,6 +146,12 @@ class Schedule(BaseModel):
                          for d in DAYS)
 
 
+class PackMenu(BaseModel):
+    """How the call menu names this service (one phone number, several packs)."""
+    name: Dict[str, str] = {}          # per locale, e.g. {"ta-IN": "தண்ணீர் கேன்"}
+    keywords: List[str] = []           # words a caller may say to pick it, in any language
+
+
 class Pack(BaseModel):
     id: str
     title: str
@@ -159,6 +165,7 @@ class Pack(BaseModel):
     storage: str = "sheets"            # adapter binding
     fulfillment: List[str] = []        # adapter fan-out (runs off the call path, via the outbox)
     schedule: Optional[Schedule] = None    # slot packs only
+    menu: Optional[PackMenu] = None        # name + keywords in the call menu
     system_prompt: str = ""
 
     def greeting_for(self, locale: str) -> str:

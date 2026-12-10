@@ -12,7 +12,9 @@ Azhai (அழை, "to call") lets a local grocery, clinic or service shop run it
 - **US-5:** an SMS confirmation in the caller's language goes out from the outbox, off the call path, with retries and a dead-letter list.
 - **Doctor pack (slot booking):** the agent offers real free times (opening hours minus bookings), and Postgres
   reserves each time atomically, so two callers can never get the same appointment. No symptoms are collected.
-- Next: US-6 (Tamil/English handling), US-7 (silence, off-topic).
+- **US-6 + menu:** with several packs (`AZHAI_PACK=water_can,doctor`), one number asks for the language (each
+  option spoken in its own language), then the service, by keypad or voice, and hands the call to that pack.
+- Next: US-7 (silence, off-topic), then the grocery, puncture and car service packs.
 
 ## Run it locally
 
@@ -47,6 +49,16 @@ On Windows, activate the virtual environment with `.venv\Scripts\activate`.
 3. Set `GOOGLE_SHEET_ID` (from the Sheet URL) and `GOOGLE_SERVICE_ACCOUNT_JSON` (path to the key). Leave `AZHAI_STORAGE` empty.
 
 Each confirmed order becomes a row in the `water_can` tab. The app refuses to start if these settings are missing.
+
+### One number, several services
+
+```bash
+# .env: AZHAI_PACK=water_can,doctor  AZHAI_MENU_LANGUAGES=ta-IN,en-IN
+python scripts/simulate.py           # /press 1 for Tamil, then say "தண்ணீர் கேன்" or /press 2
+```
+
+Each pack's menu name and the words callers may say are in its manifest under `menu`. Packs keep
+their own storage binding (water_can on Sheets, doctor on Postgres).
 
 ### Doctor appointments (Postgres)
 

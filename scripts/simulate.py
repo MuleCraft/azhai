@@ -21,14 +21,14 @@ async def main() -> None:
     speaking = {"v": ""}
     async with websockets.connect(url) as ws:
         await ws.send(json.dumps({"type": "setup", "callSid": "CAsim", "from": caller, "to": "+10000000000"}))
-        print(f"connected to {url} as {caller}. The greeting is played by Twilio, so it is not shown here.")
+        print(f"connected to {url} as {caller}. With one pack, Twilio plays the greeting, so it is not shown here.")
 
         async def reader() -> None:
             async for raw in ws:
                 m = json.loads(raw)
                 if m["type"] == "text":
                     if not speaking["v"]:
-                        print("\nagent> ", end="")
+                        print(f"\nagent{' [' + m['lang'] + ']' if m.get('lang') else ''}> ", end="")
                     print(m["token"], end="", flush=True)
                     speaking["v"] += m["token"]
                     if m["last"]:
