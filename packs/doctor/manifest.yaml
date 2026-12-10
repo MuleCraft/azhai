@@ -1,0 +1,40 @@
+id: doctor
+title: Doctor appointment
+service_type: doctor
+locales: [en-IN, ta-IN, hi-IN]
+
+greeting:
+  en-IN: "Hello, this is Arogya Family Clinic. I can book an appointment with the doctor for you. Which day would suit you?"
+  ta-IN: "வணக்கம், இது ஆரோக்யா குடும்ப மருத்துவமனை. டாக்டரைப் பார்க்க நேரம் பதிவு செய்யலாம். எந்த நாள் உங்களுக்கு வசதி?"
+  hi-IN: "नमस्ते, यह आरोग्य फ़ैमिली क्लिनिक है। मैं डॉक्टर से मिलने का समय बुक कर सकती हूँ। कौन सा दिन ठीक रहेगा?"
+
+# No symptoms or other health details are collected (CLAUDE.md: no health data in the demo).
+slots:
+  - { name: patient_name, prompt: "Who is the appointment for (patient's name)?" }
+  - { name: appointment_date, prompt: "Which day?", type: date }
+  - { name: appointment_time, prompt: "What time?", type: time }
+
+# Slot booking: needs atomic reserve, so Postgres (the app refuses to start on Sheets).
+shape: slot
+ref_prefix: DR
+storage: postgres
+fulfillment: [notify]
+
+schedule:
+  timezone: Asia/Kolkata
+  slot_minutes: 15
+  days_ahead: 14
+  min_notice_minutes: 30
+  hours:
+    mon: ["10:00-13:00", "17:00-20:00"]
+    tue: ["10:00-13:00", "17:00-20:00"]
+    wed: ["10:00-13:00", "17:00-20:00"]
+    thu: ["10:00-13:00", "17:00-20:00"]
+    fri: ["10:00-13:00", "17:00-20:00"]
+    sat: ["10:00-13:00"]
+    # sun: closed
+
+confirmation_sms:
+  en-IN: "Arogya Clinic: appointment for {{patient_name}} on {{appointment_date}} at {{appointment_time}}. Ref {{ref}}. Please come 10 minutes early."
+  ta-IN: "ஆரோக்யா மருத்துவமனை: {{patient_name}} அவர்களுக்கு {{appointment_date}} அன்று {{appointment_time}} மணிக்கு நேரம். எண் {{ref}}. 10 நிமிடம் முன்னதாக வரவும்."
+  hi-IN: "आरोग्य क्लिनिक: {{patient_name}} का समय {{appointment_date}} को {{appointment_time}} बजे। संख्या {{ref}}। कृपया 10 मिनट पहले आएँ।"

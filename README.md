@@ -10,7 +10,9 @@ Azhai (அழை, "to call") lets a local grocery, clinic or service shop run it
 - **US-3:** the water can pack takes an order through tool calls: `collect_slots` validates each detail (quantity 1 to 10), the agent reads the order back, and `create_request` saves it only after a clear yes.
 - **US-4:** the order is appended to the shop's Google Sheet (one tab per service, one serialized writer, `request_id` as the dedupe key).
 - **US-5:** an SMS confirmation in the caller's language goes out from the outbox, off the call path, with retries and a dead-letter list.
-- Next: US-6 (Tamil/English handling), US-7 (silence, off-topic), then the doctor pack with Postgres.
+- **Doctor pack (slot booking):** the agent offers real free times (opening hours minus bookings), and Postgres
+  reserves each time atomically, so two callers can never get the same appointment. No symptoms are collected.
+- Next: US-6 (Tamil/English handling), US-7 (silence, off-topic).
 
 ## Run it locally
 
@@ -45,6 +47,18 @@ On Windows, activate the virtual environment with `.venv\Scripts\activate`.
 3. Set `GOOGLE_SHEET_ID` (from the Sheet URL) and `GOOGLE_SERVICE_ACCOUNT_JSON` (path to the key). Leave `AZHAI_STORAGE` empty.
 
 Each confirmed order becomes a row in the `water_can` tab. The app refuses to start if these settings are missing.
+
+### Doctor appointments (Postgres)
+
+```bash
+docker compose up -d postgres
+# .env: AZHAI_PACK=doctor, DATABASE_URL=postgresql://azhai:azhai@localhost:5432/azhai
+uvicorn core.app:app --port 8000 --env-file .env
+```
+
+Tables are created at startup. Opening hours, slot length and booking window are in
+`packs/doctor/manifest.yaml` under `schedule`. A slot pack on Sheets refuses to start.
+Postgres tests run when `AZHAI_TEST_DATABASE_URL` points at an empty test database.
 
 ### SMS (US-5)
 

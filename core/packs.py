@@ -3,22 +3,47 @@ from __future__ import annotations
 
 import random
 import re
+from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
 from pydantic import BaseModel
 
 PACKS_DIR = Path(__file__).resolve().parent.parent / "packs"
 
-SLOT_TYPES = {"string", "integer", "enum"}
+SLOT_TYPES = {"string", "integer", "enum", "date", "time"}
+DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+_TIME = re.compile(r"^\s*(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?\s*$", re.I)
+_WINDOW = re.compile(r"^(\d{2}):(\d{2})-(\d{2}):(\d{2})$")
+
+
+def parse_time(raw: Any) -> Optional[str]:
+    """'10:15', '10.15', '5 pm', '5:30 p.m.' -> 'HH:MM' (24-hour), else None."""
+    m = _TIME.match(str(raw))
+    if not m:
+        return None
+    h, mi, ap = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower().replace(".", "")
+    if ap:
+        if not 1 <= h <= 12:
+            return None
+        h = h % 12 + (12 if ap == "pm" else 0)
+    return f"{h:02d}:{mi:02d}" if h <= 23 and mi <= 59 else None
+
+
+def parse_date(raw: Any) -> Optional[date]:
+    try:
+        return date.fromisoformat(str(raw).strip())
+    except ValueError:
+        return None
 
 
 class Slot(BaseModel):
     name: str
     prompt: str                      # what the agent asks for; also the tool-field description
     required: bool = True
-    type: str = "string"             # string | integer | enum
+    type: str = "string"             # string | integer | enum | date (YYYY-MM-DD) | time (HH:MM)
     min: Optional[int] = None        # integer
     max: Optional[int] = None
     values: Optional[List[str]] = None   # enum
@@ -26,6 +51,10 @@ class Slot(BaseModel):
     def json_schema(self) -> Dict[str, Any]:
         if self.type == "integer":
             return {"type": "integer", "description": self.prompt}
+        if self.type == "date":
+            return {"type": "string", "description": self.prompt + " Format YYYY-MM-DD."}
+        if self.type == "time":
+            return {"type": "string", "description": self.prompt + " Format HH:MM, 24-hour."}
         s: Dict[str, Any] = {"type": "string", "description": self.prompt}
         if self.type == "enum" and self.values:
             s["enum"] = self.values
@@ -45,12 +74,76 @@ class Slot(BaseModel):
             if self.max is not None and v > self.max:
                 return None, f"{self.name} must be at most {self.max}"
             return v, None
+        if self.type == "date":
+            d = parse_date(raw)
+            return (d.isoformat(), None) if d else (None, f"{self.name} must be a date like 2026-12-31")
+        if self.type == "time":
+            t = parse_time(raw)
+            return (t, None) if t else (None, f"{self.name} must be a time like 10:15 or 17:30")
         if self.type == "enum":
             v = str(raw).strip().lower()
             allowed = [x.lower() for x in (self.values or [])]
             return (v, None) if v in allowed else (None, f"{self.name} must be one of: {', '.join(self.values or [])}")
         v = str(raw).strip()
         return (v, None) if len(v) <= 300 else (None, f"{self.name} is too long")
+
+
+class Schedule(BaseModel):
+    """Opening hours of a slot pack (doctor, car service). Engine mechanics; the times are config."""
+    timezone: str = "Asia/Kolkata"
+    slot_minutes: int = 15
+    days_ahead: int = 14                  # how far ahead callers may book
+    min_notice_minutes: int = 30          # no booking that starts sooner than this
+    hours: Dict[str, List[str]] = {}      # mon..sun -> ["10:00-13:00", "17:00-20:00"]; missing day = closed
+    date_slot: str = "appointment_date"
+    time_slot: str = "appointment_time"
+
+    def now(self) -> datetime:
+        return datetime.now(ZoneInfo(self.timezone))
+
+    def times_on(self, d: date) -> List[str]:
+        out = []
+        for window in self.hours.get(DAYS[d.weekday()], []):
+            h1, m1, h2, m2 = (int(x) for x in _WINDOW.match(window).groups())
+            t, end = h1 * 60 + m1, h2 * 60 + m2
+            while t + self.slot_minutes <= end:
+                out.append(f"{t // 60:02d}:{t % 60:02d}")
+                t += self.slot_minutes
+        return out
+
+    def _starts(self, d: date, t: str) -> datetime:
+        return datetime.combine(d, datetime.strptime(t, "%H:%M").time(), ZoneInfo(self.timezone))
+
+    def bookable(self, d: date, t: str, now: datetime) -> bool:
+        return self._starts(d, t) >= now + timedelta(minutes=self.min_notice_minutes)
+
+    def check(self, d: date, t: Optional[str], now: datetime) -> Optional[str]:
+        """None if the date (and time) can be booked, else a short sentence the model can act on."""
+        today = now.date()
+        if d < today:
+            return f"{d.isoformat()} has already passed; today is {today.isoformat()}"
+        if d > today + timedelta(days=self.days_ahead):
+            return f"bookings open only {self.days_ahead} days ahead"
+        times = self.times_on(d)
+        if not times:
+            return f"closed on {d.strftime('%A')}s; {self.describe()}"
+        if t is None:
+            return None
+        if t not in times:
+            return f"no appointment starts at {t} on {d.strftime('%A')}; hours that day: " \
+                   f"{', '.join(self.hours[DAYS[d.weekday()]])}, every {self.slot_minutes} minutes"
+        if not self.bookable(d, t, now):
+            return f"{t} is too soon or has passed; book at least {self.min_notice_minutes} minutes ahead"
+        return None
+
+    def free_times(self, d: date, taken: Iterable[str], now: datetime) -> List[str]:
+        taken = set(taken)
+        return [t for t in self.times_on(d) if t not in taken and self.bookable(d, t, now)]
+
+    def describe(self) -> str:
+        names = dict(zip(DAYS, ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]))
+        return "; ".join(f"{names[d]} {' and '.join(self.hours[d])}" if self.hours.get(d) else f"{names[d]} closed"
+                         for d in DAYS)
 
 
 class Pack(BaseModel):
@@ -65,6 +158,7 @@ class Pack(BaseModel):
     confirmation_sms: Dict[str, str] = {}   # per locale; {{slot}} and {{ref}} placeholders
     storage: str = "sheets"            # adapter binding
     fulfillment: List[str] = []        # adapter fan-out (runs off the call path, via the outbox)
+    schedule: Optional[Schedule] = None    # slot packs only
     system_prompt: str = ""
 
     def greeting_for(self, locale: str) -> str:
@@ -109,6 +203,32 @@ def load_pack(pack_id: str) -> Pack:
     problems += [f"slot {s.name}: enum needs values" for s in pack.slots if s.type == "enum" and not s.values]
     if pack.shape not in ("order", "slot"):
         problems.append("shape must be 'order' or 'slot'")
+    if pack.shape == "slot":
+        problems += _schedule_problems(pack)
     if problems:
         raise PackError(f"pack {pack_id}: " + "; ".join(problems))
     return pack
+
+
+def _schedule_problems(pack: Pack) -> List[str]:
+    sc = pack.schedule
+    if sc is None:
+        return ["a slot pack needs a schedule (opening hours)"]
+    problems = []
+    try:
+        ZoneInfo(sc.timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        problems.append(f"schedule: unknown timezone {sc.timezone} (on Windows: pip install tzdata)")
+    for name, kind in ((sc.date_slot, "date"), (sc.time_slot, "time")):
+        slot = pack.slot(name)
+        if slot is None or slot.type != kind or not slot.required:
+            problems.append(f"schedule: needs a required {kind} slot named {name}")
+    if not 5 <= sc.slot_minutes <= 240:
+        problems.append("schedule: slot_minutes must be 5 to 240")
+    for day, windows in sc.hours.items():
+        if day not in DAYS:
+            problems.append(f"schedule: unknown day {day} (use {', '.join(DAYS)})")
+        for w in windows or []:
+            if not _WINDOW.match(w) or w[:5] >= w[6:]:
+                problems.append(f"schedule: {day} window {w} must look like 10:00-13:00")
+    return problems

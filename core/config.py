@@ -32,6 +32,9 @@ class Settings:
     # Path to a service-account JSON file, or the JSON itself.
     google_service_account: str = field(default_factory=lambda: os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON", ""))
 
+    # Postgres (slot packs: doctor, car service). Supabase: use the pooler connection string.
+    database_url: str = field(default_factory=lambda: os.getenv("DATABASE_URL", ""))
+
     # SMS confirmation (US-5). With SMS_ENABLED=0 the SMS text is only logged.
     twilio_account_sid: str = field(default_factory=lambda: os.getenv("TWILIO_ACCOUNT_SID", ""))
     twilio_phone_number: str = field(default_factory=lambda: os.getenv("TWILIO_PHONE_NUMBER", ""))

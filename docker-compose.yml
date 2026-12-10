@@ -3,6 +3,19 @@ services:
     build: .
     env_file: .env
     ports: ["8000:8000"]
-    depends_on: [redis]
+    depends_on: [redis, postgres]
   redis:
     image: redis:7-alpine
+  # Slot packs (doctor, car service). Local only; in production use Supabase/managed Postgres via its pooler.
+  # With this container, set DATABASE_URL=postgresql://azhai:${POSTGRES_PASSWORD:-azhai}@postgres:5432/azhai
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: azhai
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-azhai}
+      POSTGRES_DB: azhai
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+
+volumes:
+  pgdata:

@@ -5,16 +5,20 @@ Engine mechanics only — nothing here is specific to a use case:
   create_request        save the request, only after an explicit caller confirmation
   check_request_status  look up the caller's own earlier requests
   end_call              hang up after the goodbye
+  find_free_slots       slot packs only: free times on a date (opening hours minus bookings)
+
+Slot packs reserve the time atomically (storage.reserve) before the request is saved,
+so two callers can never both get the same appointment.
 """
 from __future__ import annotations
 
 import json
 import logging
 import uuid
-from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Dict, List
+from datetime import date, datetime, timedelta, timezone
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
-from .packs import Pack
+from .packs import Pack, parse_date
 
 if TYPE_CHECKING:
     from .turn_loop import Session
@@ -27,12 +31,19 @@ def _obj(props: Dict[str, Any], required: List[str]) -> Dict[str, Any]:
 
 
 class ToolRuntime:
-    def __init__(self, pack: Pack, storage: Any, outbox: Any, tenant_id: str) -> None:
+    def __init__(self, pack: Pack, storage: Any, outbox: Any, tenant_id: str,
+                 clock: Optional[Callable[[], datetime]] = None) -> None:
         self.pack, self.storage, self.outbox, self.tenant_id = pack, storage, outbox, tenant_id
+        self.sched = pack.schedule if pack.shape == "slot" else None
+        self.clock = clock or (self.sched.now if self.sched else (lambda: datetime.now(timezone.utc)))
 
     def definitions(self) -> List[Dict[str, Any]]:
         p = self.pack
-        return [
+        slot_tools = [] if not self.sched else [
+            {"name": "find_free_slots",
+             "description": "List the free appointment times on a date. Call it before offering times.",
+             "parameters": _obj({"date": {"type": "string", "description": "YYYY-MM-DD"}}, ["date"])}]
+        return slot_tools + [
             {"name": "collect_slots",
              "description": f"Save the details the caller just gave for the {p.title.lower()}. Include only details you heard.",
              "parameters": _obj({s.name: s.json_schema() for s in p.slots}, [])},
@@ -73,7 +84,69 @@ class ToolRuntime:
                 s.slots.pop(key, None)
             else:
                 s.slots[key] = saved[key] = value
-        return {"ok": not problems, "saved": saved, "problems": problems, "missing": self.pack.missing(s.slots)}
+        extra: Dict[str, Any] = {}
+        if self.sched and self.sched.date_slot in s.slots:
+            extra = await self._check_slot(s, problems)
+            for k in (self.sched.date_slot, self.sched.time_slot):
+                if k not in s.slots:
+                    saved.pop(k, None)
+        return {"ok": not problems, "saved": saved, "problems": problems, "missing": self.pack.missing(s.slots), **extra}
+
+    # ---- slot packs
+
+    def _slot(self, s: "Session") -> tuple:
+        return parse_date(s.slots[self.sched.date_slot]), s.slots.get(self.sched.time_slot)
+
+    async def _taken(self, d: date) -> List[str]:
+        rows = await self.storage.query({"tenant_id": self.tenant_id, "service_type": self.pack.service_type,
+                                         "slot_key_prefix": d.isoformat() + "T", "limit": 1000})
+        return [r["slot_key"][11:] for r in rows if r.get("slot_key") and r.get("status") != "cancelled"]
+
+    async def _nearest_free(self, d: date, t: str, n: int = 3) -> List[str]:
+        free = self.sched.free_times(d, await self._taken(d), self.clock())
+        mins = lambda x: int(x[:2]) * 60 + int(x[3:])          # noqa: E731
+        return sorted(free, key=lambda x: (abs(mins(x) - mins(t)), x))[:n]
+
+    async def _check_slot(self, s: "Session", problems: List[str]) -> Dict[str, Any]:
+        """Check the date (and time, if given) against opening hours and existing bookings."""
+        d, t = self._slot(s)
+        problem = self.sched.check(d, None, self.clock())
+        if problem:
+            s.slots.pop(self.sched.date_slot, None)
+            s.slots.pop(self.sched.time_slot, None)
+            problems.append(problem)
+            return {}
+        if t is None:
+            return {}
+        problem = self.sched.check(d, t, self.clock())
+        if problem is None and t in await self._taken(d):
+            problem = f"{t} on {d.isoformat()} is already booked"
+        if problem:
+            s.slots.pop(self.sched.time_slot, None)
+            problems.append(problem)
+            return {"nearest_free_times": await self._nearest_free(d, t)}
+        return {}
+
+    async def _t_find_free_slots(self, args: Dict[str, Any], s: "Session") -> Dict[str, Any]:
+        d = parse_date(args.get("date"))
+        if d is None:
+            return {"ok": False, "error": "date must look like 2026-12-31"}
+        now = self.clock()
+        problem = self.sched.check(d, None, now)
+        free = [] if problem else self.sched.free_times(d, await self._taken(d), now)
+        if free:
+            return {"ok": True, "date": d.isoformat(), "weekday": d.strftime("%A"), "free_times": free}
+        later: List[Dict[str, Any]] = []
+        nd, last = max(d + timedelta(days=1), now.date()), now.date() + timedelta(days=self.sched.days_ahead)
+        while len(later) < 3 and nd <= last:
+            day, nd = nd, nd + timedelta(days=1)
+            if self.sched.check(day, None, now):
+                continue
+            nfree = self.sched.free_times(day, await self._taken(day), now)
+            if nfree:
+                later.append({"date": day.isoformat(), "weekday": day.strftime("%A"), "first_free": nfree[:3]})
+        return {"ok": False, "date": d.isoformat(), "problem": problem or "fully booked that day",
+                "next_days_with_free_times": later}
 
     async def _t_create_request(self, args: Dict[str, Any], s: "Session") -> Dict[str, Any]:
         if args.get("caller_confirmed") is not True:
@@ -81,6 +154,21 @@ class ToolRuntime:
         missing = self.pack.missing(s.slots)
         if missing:
             return {"ok": False, "error": "nothing was saved: details missing", "missing": missing}
+        slot_key = None
+        if self.sched:
+            problems: List[str] = []
+            extra = await self._check_slot(s, problems)
+            if problems:
+                return {"ok": False, "error": "nothing was saved: " + problems[0],
+                        "missing": self.pack.missing(s.slots), **extra}
+            d, t = self._slot(s)
+            slot_key = f"{d.isoformat()}T{t}"
+            if slot_key not in s.reserved:        # a retry on this call must not lose its own reservation
+                if not await self.storage.reserve(f"{self.tenant_id}:{self.pack.service_type}:{slot_key}"):
+                    s.slots.pop(self.sched.time_slot, None)
+                    return {"ok": False, "error": "nothing was saved: that time was just booked by another caller",
+                            "nearest_free_times": await self._nearest_free(d, t)}
+                s.reserved.add(slot_key)
         ref = self.pack.new_ref()
         for _ in range(5):   # keep the spoken reference unique within this tenant + service
             if not await self.storage.query({"tenant_id": self.tenant_id, "service_type": self.pack.service_type, "ref": ref, "limit": 1}):
@@ -90,7 +178,10 @@ class ToolRuntime:
         rec = {"request_id": str(uuid.uuid4()), "ref": ref, "tenant_id": self.tenant_id,
                "service_type": self.pack.service_type, "status": "captured", "caller": s.caller,
                "payload": dict(s.slots), "locale": s.locale, "created_at": now, "updated_at": None}
+        if slot_key:
+            rec["slot_key"] = slot_key
         await self.storage.create(rec)
+        s.reserved.discard(slot_key)
         sms = self.pack.sms_for(s.locale, {**s.slots, "ref": ref})
         await self.outbox.enqueue({**rec, "idempotency_key": rec["request_id"], "sms_text": sms,
                                    "fulfillment": list(self.pack.fulfillment)})

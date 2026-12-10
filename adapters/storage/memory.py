@@ -18,7 +18,7 @@ class MemoryStorage:
 
     def __init__(self) -> None:
         self.rows: Dict[str, Dict[str, Any]] = {}
-        self.slots: Dict[str, int] = {}
+        self.reserved: set = set()
         self._lock = asyncio.Lock()
 
     async def create(self, rec: Dict[str, Any]) -> RecordRef:
@@ -40,10 +40,16 @@ class MemoryStorage:
     async def query(self, spec: Dict[str, Any]) -> List[Dict[str, Any]]:
         keys = ("tenant_id", "service_type", "status", "caller")
         out = [r for r in self.rows.values() if all(spec.get(k) in (None, r.get(k)) for k in keys)]
+        if spec.get("slot_key_prefix"):
+            out = [r for r in out if str(r.get("slot_key") or "").startswith(spec["slot_key_prefix"])]
         if spec.get("ref"):
             out = [r for r in out if str(r.get("ref", "")).upper() == str(spec["ref"]).upper()]
         out.sort(key=lambda r: r.get("created_at", ""), reverse=True)
         return out[: spec.get("limit", 50)]
 
     async def reserve(self, slot_key: str) -> bool:
-        raise NotImplementedError("slot packs come later (doctor / car service, with Postgres)")
+        async with self._lock:          # atomic within this process
+            if slot_key in self.reserved:
+                return False
+            self.reserved.add(slot_key)
+            return True

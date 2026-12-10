@@ -13,6 +13,7 @@ from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
 
 from adapters.fulfillment.notify import NotifyAdapter
 from adapters.storage.memory import MemoryStorage
+from adapters.storage.postgres import PostgresStorage
 from adapters.storage.sheets import SheetsStorage
 
 from .config import Settings, get_settings
@@ -36,6 +37,8 @@ def make_storage(settings: Settings, pack: Pack) -> Any:
         storage = MemoryStorage()
     elif kind == "sheets":
         storage = SheetsStorage(settings.google_sheet_id, settings.google_service_account)
+    elif kind == "postgres":
+        storage = PostgresStorage(settings.database_url)
     else:
         raise RuntimeError(f"unknown storage adapter '{kind}' (pack {pack.id})")
     if pack.shape == "slot" and not storage.supports_atomic_reserve:   # fail fast at boot, never double-book
@@ -75,6 +78,9 @@ def create_app() -> FastAPI:
         log.info("azhai ready: pack=%s storage=%s fulfillment=%s", pack.id, storage.name, pack.fulfillment)
         yield
         await worker.stop()
+        stop = getattr(storage, "stop", None)
+        if stop:
+            await stop()
 
     app = FastAPI(title="Azhai", version="0.1.0", lifespan=lifespan)
     app.state.storage, app.state.outbox, app.state.worker = storage, outbox, worker

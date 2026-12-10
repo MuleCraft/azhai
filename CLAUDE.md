@@ -121,6 +121,7 @@ That slice is also the hackathon demo and the callable judge number.
   through a **single serialized writer**.
 - Supabase/Postgres: use the **connection pooler** (Supavisor/PgBouncer), not direct
   connections — a voice app opens many short-lived ones.
+  With the transaction pooler, asyncpg needs `statement_cache_size=0` (set in the adapter).
 - Tamil/Hindi speech quality varies by STT model and TTS voice → **test each language
   on real calls early**; keep English as the reliable fallback. This is the single
   biggest quality risk.

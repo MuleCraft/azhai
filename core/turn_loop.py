@@ -28,6 +28,15 @@ How to take the request (tools):
 Details to collect:
 """
 
+# Extra rules for slot packs (appointments): offer real free times, never invent them.
+SLOT_RULES = """
+Appointments:
+- Work out the date the caller means from today's date below. Before offering times, call find_free_slots
+  for that date and offer two or three of the free times, said the normal way ("quarter past ten").
+- Tools take dates as YYYY-MM-DD and times as HH:MM (24-hour).
+- If create_request says the time was just taken, apologise and offer the nearest free times it gives.
+"""
+
 APOLOGY = {"ta": "மன்னிக்கவும், ஒரு சிறிய பிரச்சனை. மீண்டும் சொல்ல முடியுமா?",
            "hi": "माफ़ कीजिए, कुछ गड़बड़ हो गई। क्या आप दोबारा बोल सकते हैं?",
            "en": "Sorry, I had a problem. Could you say that again?"}
@@ -47,12 +56,19 @@ class Session:
     end_reason: Optional[str] = None
     interrupted: bool = False                                  # set on interrupt; applied at the next turn
     heard: Optional[str] = None                                # what the caller heard before interrupting
+    reserved: set = field(default_factory=set)                 # slot packs: reserved, not yet saved
     lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
     def __post_init__(self) -> None:
         slot_lines = "\n".join(f"- {s.name}{'' if s.required else ' (optional)'}: {s.prompt}"
                                + (f" [one of: {', '.join(s.values)}]" if s.values else "") for s in self.pack.slots)
-        self.history.append({"role": "system", "content": self.pack.system_prompt + "\n" + ENGINE_RULES + slot_lines})
+        prompt = self.pack.system_prompt + "\n" + ENGINE_RULES + slot_lines
+        sc = self.pack.schedule if self.pack.shape == "slot" else None
+        if sc:
+            now = sc.now()
+            prompt += SLOT_RULES + (f"Today is {now:%A, %d %B %Y}; the time now is {now:%H:%M}.\n"
+                                    f"Opening hours: {sc.describe()}. Appointments every {sc.slot_minutes} minutes.\n")
+        self.history.append({"role": "system", "content": prompt})
 
     def trim_last(self, heard: Optional[str]) -> None:
         """The caller talked over the last reply: keep only what they heard (text replies only)."""

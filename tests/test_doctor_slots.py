@@ -1,0 +1,196 @@
+"""Doctor pack: slot booking. Free times come from opening hours minus bookings, and two
+callers can never both get the same appointment (atomic reserve)."""
+import asyncio
+import json
+import os
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+os.environ["AZHAI_SKIP_SIGNATURE"] = "1"
+os.environ["PUBLIC_BASE_URL"] = "https://azhai.example.com"
+
+import pytest  # noqa: E402
+
+from adapters.storage.memory import MemoryStorage  # noqa: E402
+from core.app import make_storage  # noqa: E402
+from core.config import Settings  # noqa: E402
+from core.outbox import Outbox  # noqa: E402
+from core.packs import PackError, load_pack  # noqa: E402
+from core.tools import ToolRuntime  # noqa: E402
+from core.turn_loop import Session  # noqa: E402
+
+# Thursday 10 Dec 2026, 09:00 in Chennai
+NOW = datetime(2026, 12, 10, 9, 0, tzinfo=ZoneInfo("Asia/Kolkata"))
+PACK = load_pack("doctor")
+
+
+def runtime(storage=None):
+    return ToolRuntime(PACK, storage or MemoryStorage(), Outbox(), "clinic1", clock=lambda: NOW)
+
+
+def caller(n=1):
+    return Session(f"CA{n}", "en-IN", PACK, caller=f"+91980000000{n}")
+
+
+async def book(rt, s, day, time, name="Ravi"):
+    await rt.run("collect_slots", {"patient_name": name, "appointment_date": day, "appointment_time": time}, s)
+    return await rt.run("create_request", {"caller_confirmed": True}, s)
+
+
+def test_pack_is_valid_and_refuses_sheets():
+    assert PACK.shape == "slot" and PACK.storage == "postgres" and "find_free_slots" in [
+        t["name"] for t in runtime().definitions()]
+    with pytest.raises(RuntimeError, match="needs atomic reserve"):
+        make_storage(Settings(storage_override="sheets"), PACK)
+
+
+def test_a_slot_pack_without_opening_hours_is_rejected(tmp_path, monkeypatch):
+    import core.packs as packs
+    (tmp_path / "bad").mkdir()
+    (tmp_path / "bad" / "manifest.yaml").write_text(
+        "id: bad\ntitle: Bad\nservice_type: bad\nlocales: [en-IN]\ngreeting: {en-IN: hi}\nshape: slot\n"
+        "slots: [{name: appointment_date, prompt: d, type: date}]\n", encoding="utf-8")
+    monkeypatch.setattr(packs, "PACKS_DIR", tmp_path)
+    with pytest.raises(PackError, match="needs a schedule"):
+        packs.load_pack("bad")
+
+
+def test_system_prompt_tells_the_model_today_and_the_hours():
+    system = caller().history[0]["content"]
+    assert "Today is" in system and "Sunday closed" in system and "find_free_slots" in system
+
+
+async def test_free_times_follow_opening_hours_and_bookings():
+    rt, s = runtime(), caller()
+    r = await rt.run("find_free_slots", {"date": "2026-12-12"}, s)           # Saturday: mornings only
+    assert r["ok"] and r["free_times"][0] == "10:00" and r["free_times"][-1] == "12:45" and len(r["free_times"]) == 12
+    assert (await book(rt, s, "2026-12-12", "10:15"))["ok"]
+    r = await rt.run("find_free_slots", {"date": "2026-12-12"}, caller(2))
+    assert "10:15" not in r["free_times"] and len(r["free_times"]) == 11
+
+
+async def test_today_only_offers_times_at_least_30_minutes_ahead():
+    r = await runtime().run("find_free_slots", {"date": "2026-12-10"}, caller())
+    assert r["free_times"][0] == "10:00"
+    late = ToolRuntime(PACK, MemoryStorage(), Outbox(), "c", clock=lambda: NOW.replace(hour=12, minute=20))
+    r = await late.run("find_free_slots", {"date": "2026-12-10"}, caller())
+    assert r["free_times"][:2] == ["17:00", "17:15"]
+
+
+async def test_closed_day_suggests_the_next_open_days():
+    r = await runtime().run("find_free_slots", {"date": "2026-12-13"}, caller())     # Sunday
+    assert not r["ok"] and "closed on Sundays" in r["problem"]
+    assert [d["weekday"] for d in r["next_days_with_free_times"]] == ["Monday", "Tuesday", "Wednesday"]
+
+
+@pytest.mark.parametrize("day,time,problem", [
+    ("2026-12-09", "10:00", "already passed"),
+    ("2027-01-30", "10:00", "14 days ahead"),
+    ("2026-12-13", "10:00", "closed on Sundays"),
+    ("2026-12-11", "14:00", "no appointment starts at 14:00"),
+    ("2026-12-11", "10:20", "no appointment starts at 10:20"),
+])
+async def test_bad_dates_and_times_are_explained(day, time, problem):
+    rt, s = runtime(), caller()
+    r = await rt.run("collect_slots", {"appointment_date": day, "appointment_time": time}, s)
+    assert not r["ok"] and problem in r["problems"][0]
+    assert "appointment_time" not in s.slots
+
+
+async def test_spoken_times_are_understood():
+    rt, s = runtime(), caller()
+    r = await rt.run("collect_slots", {"appointment_date": "2026-12-11", "appointment_time": "5:30 pm"}, s)
+    assert r["ok"] and s.slots["appointment_time"] == "17:30"
+
+
+async def test_a_taken_time_is_refused_with_the_nearest_free_ones():
+    rt = runtime()
+    assert (await book(rt, caller(1), "2026-12-11", "10:15"))["ok"]
+    s2 = caller(2)
+    r = await rt.run("collect_slots", {"appointment_date": "2026-12-11", "appointment_time": "10:15"}, s2)
+    assert not r["ok"] and "already booked" in r["problems"][0]
+    assert r["nearest_free_times"] == ["10:00", "10:30", "10:45"]
+
+
+async def test_booking_saves_the_slot_and_queues_the_sms():
+    rt, s = runtime(), caller()
+    r = await book(rt, s, "2026-12-11", "17:30", name="Meena")
+    assert r["ok"] and r["reference"].startswith("DR")
+    [row] = rt.storage.rows.values()
+    assert row["slot_key"] == "2026-12-11T17:30" and row["payload"]["patient_name"] == "Meena"
+    assert "2026-12-11" in rt.outbox.items[0]["req"]["sms_text"] and "17:30" in rt.outbox.items[0]["req"]["sms_text"]
+
+
+async def test_same_caller_can_book_two_different_times_but_not_the_same_twice():
+    rt, s = runtime(), caller()
+    assert (await book(rt, s, "2026-12-11", "10:00", "A"))["ok"]
+    assert (await book(rt, s, "2026-12-11", "10:15", "B"))["ok"]
+    assert not (await book(rt, s, "2026-12-11", "10:00", "C"))["ok"]
+    assert len(rt.storage.rows) == 2
+
+
+async def race(rt, n=10):
+    """All callers pick 11:00 while it is still free, then all say yes at the same moment."""
+    sessions = [caller(i) for i in range(n)]
+    for i, s in enumerate(sessions):
+        r = await rt.run("collect_slots", {"patient_name": f"P{i}", "appointment_date": "2026-12-11",
+                                           "appointment_time": "11:00"}, s)
+        assert r["ok"]
+    return await asyncio.gather(*[rt.run("create_request", {"caller_confirmed": True}, s) for s in sessions])
+
+
+async def test_ten_callers_race_for_one_slot_exactly_one_wins():
+    results = await race(runtime())
+    assert sum(r["ok"] for r in results) == 1
+    losers = [r for r in results if not r["ok"]]
+    # Each loser is stopped either by the re-check or by the atomic reserve, and always gets alternatives.
+    assert all(("just booked by another caller" in r["error"] or "already booked" in r["error"])
+               and r["nearest_free_times"] == ["10:45", "11:15", "10:30"] for r in losers)
+
+
+# ---- the same rules on real Postgres (skipped unless AZHAI_TEST_DATABASE_URL is set)
+
+PG_URL = os.getenv("AZHAI_TEST_DATABASE_URL")
+needs_pg = pytest.mark.skipif(not PG_URL, reason="set AZHAI_TEST_DATABASE_URL to run Postgres tests")
+
+
+@pytest.fixture
+async def pg():
+    from adapters.storage.postgres import PostgresStorage
+    store = PostgresStorage(PG_URL)
+    await store.start()
+    await store.pool.execute("TRUNCATE requests, slot_reservations")
+    yield store
+    await store.stop()
+
+
+@needs_pg
+async def test_postgres_race_exactly_one_booking(pg):
+    rt = runtime(pg)
+    results = await race(rt)
+    assert sum(r["ok"] for r in results) == 1
+    assert any("just booked by another caller" in r.get("error", "") for r in results)   # the reserve did the work
+    assert len(await pg.query({"tenant_id": "clinic1", "service_type": "doctor"})) == 1
+
+
+@needs_pg
+async def test_postgres_record_round_trip(pg):
+    rt, s = runtime(pg), caller()
+    ref = (await book(rt, s, "2026-12-12", "10:30", name="லட்சுமி"))["reference"]
+    [row] = await pg.query({"tenant_id": "clinic1", "service_type": "doctor", "ref": ref.lower()})
+    assert row["payload"] == {"patient_name": "லட்சுமி", "appointment_date": "2026-12-12", "appointment_time": "10:30"}
+    assert row["slot_key"] == "2026-12-12T10:30" and row["status"] == "captured"
+    await pg.create(row | {"payload": row["payload"]})                         # same request_id: no duplicate
+    await pg.update_status(row["request_id"], "fulfilled", "SM1")
+    got = await pg.get(row["request_id"])
+    assert got["status"] == "fulfilled" and got["external_ref"] == "SM1" and got["updated_at"]
+    free = await rt.run("find_free_slots", {"date": "2026-12-12"}, caller(2))
+    assert "10:30" not in free["free_times"]
+    status = await rt.run("check_request_status", {"reference": ref}, s)
+    assert status["ok"] and json.dumps(status, ensure_ascii=False).count("லட்சுமி") == 1
+
+
+async def test_missing_database_url_fails_at_startup():
+    from adapters.storage.postgres import PostgresStorage
+    with pytest.raises(RuntimeError, match="DATABASE_URL"):
+        await PostgresStorage("").start()
