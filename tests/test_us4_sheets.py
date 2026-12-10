@@ -1,0 +1,79 @@
+"""US-4: every confirmed order lands in the shop's Google Sheet; request_id dedupes (no network)."""
+import asyncio
+import os
+
+os.environ["AZHAI_SKIP_SIGNATURE"] = "1"
+os.environ["PUBLIC_BASE_URL"] = "https://azhai.example.com"
+
+import pytest  # noqa: E402
+
+from adapters.storage.sheets import SheetsStorage  # noqa: E402
+from core.app import make_storage  # noqa: E402
+from core.config import Settings  # noqa: E402
+from core.packs import load_pack  # noqa: E402
+from tests.fakes import FakeSpreadsheet  # noqa: E402
+
+
+def record(request_id="r-1", ref="WC1234", caller="+919800000001", quantity=2):
+    return {"request_id": request_id, "ref": ref, "tenant_id": "t1", "service_type": "water_can", "status": "captured",
+            "caller": caller, "locale": "ta-IN", "created_at": "2026-12-10T08:00:00+00:00", "updated_at": None,
+            "payload": {"customer_name": "லட்சுமி", "quantity": quantity, "address": "5 Gandhi St"}}
+
+
+@pytest.fixture
+async def sheets():
+    ss = FakeSpreadsheet()
+    store = SheetsStorage("sheet-id", "{}", opener=lambda sid, cred: ss)
+    await store.start()
+    return store, ss
+
+
+async def test_order_row_is_appended_with_the_lld_columns(sheets):
+    store, ss = sheets
+    await store.create(record())
+    rows = ss.sheets["water_can"].rows
+    header, row = rows[0], dict(zip(rows[0], rows[1]))
+    assert header[:3] == ["request_id", "ref", "created_at"]
+    assert {"status", "caller", "customer_name", "quantity", "address", "raw_json"} <= set(header)
+    assert row["status"] == "captured" and row["caller"] == "+919800000001" and row["customer_name"] == "லட்சுமி"
+    assert row["quantity"] == "2" and row["ref"] == "WC1234"
+
+
+async def test_a_retry_never_creates_a_duplicate_row(sheets):
+    store, ss = sheets
+    await store.create(record())
+    await store.create(record())
+    assert len(ss.sheets["water_can"].rows) == 2          # header + one order
+
+
+async def test_writes_are_serialized_and_all_land(sheets):
+    store, ss = sheets
+    await asyncio.gather(*[store.create(record(f"r-{i}", f"WC{1000 + i}")) for i in range(20)])
+    assert len(ss.sheets["water_can"].rows) == 21
+
+
+async def test_status_update_get_and_query(sheets):
+    store, _ = sheets
+    await store.create(record())
+    await store.create(record("r-2", "WC2222", caller="+919999999999"))
+    await store.update_status("r-1", "fulfilled", "SM123")
+    got = await store.get("r-1")
+    assert got["status"] == "fulfilled" and got["external_ref"] == "SM123" and got["payload"]["quantity"] == 2
+    mine = await store.query({"service_type": "water_can", "caller": "+919800000001"})
+    assert [r["ref"] for r in mine] == ["WC1234"]
+    assert (await store.query({"service_type": "water_can", "ref": "wc2222"}))[0]["request_id"] == "r-2"
+
+
+def test_storage_binding_and_fail_fast():
+    pack = load_pack("water_can")
+    assert make_storage(Settings(storage_override="memory"), pack).name == "memory"
+    assert make_storage(Settings(storage_override=""), pack).name == "sheets"     # the pack's binding
+    slot_pack = pack.model_copy(update={"shape": "slot"})
+    with pytest.raises(RuntimeError, match="needs atomic reserve"):
+        make_storage(Settings(storage_override=""), slot_pack)
+
+
+async def test_missing_google_settings_fail_at_startup_with_a_clear_message():
+    store = SheetsStorage("", "")
+    with pytest.raises(RuntimeError, match="GOOGLE_SHEET_ID"):
+        await store.start()

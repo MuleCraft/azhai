@@ -6,7 +6,11 @@ Azhai (அழை, "to call") lets a local grocery, clinic or service shop run it
 
 ## Status
 
-US-1 skeleton: the number answers, greets in the caller's language, and streams replies. Orders, Sheets and SMS come next (see `CLAUDE.md` and LLD §16).
+- **US-1/US-2:** the number answers, greets, streams replies, and stops talking when the caller interrupts (history keeps only what they heard).
+- **US-3:** the water can pack takes an order through tool calls: `collect_slots` validates each detail (quantity 1 to 10), the agent reads the order back, and `create_request` saves it only after a clear yes.
+- **US-4:** the order is appended to the shop's Google Sheet (one tab per service, one serialized writer, `request_id` as the dedupe key).
+- **US-5:** an SMS confirmation in the caller's language goes out from the outbox, off the call path, with retries and a dead-letter list.
+- Next: US-6 (Tamil/English handling), US-7 (silence, off-topic), then the doctor pack with Postgres.
 
 ## Run it locally
 
@@ -22,7 +26,29 @@ ngrok http 8000                           # put the https URL in PUBLIC_BASE_URL
 
 In the Twilio console, point your number's voice webhook (HTTP POST) at `https://<your-host>/voice`. ConversationRelay needs a non-trial Twilio account.
 
-With no LLM configured, an echo LLM answers so you can hear the call path work. Set `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL` to use any OpenAI-compatible model.
+With no LLM configured, an echo LLM answers so you can hear the call path work. Set `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL` to use any OpenAI-compatible model (Claude: `https://api.anthropic.com/v1`).
+
+### Without a phone or Google (local development)
+
+```bash
+# .env: AZHAI_SKIP_SIGNATURE=1, AZHAI_STORAGE=memory, plus the LLM settings
+uvicorn core.app:app --port 8000 --env-file .env
+python scripts/simulate.py          # type as the caller; orders are kept in memory, SMS is logged
+```
+
+On Windows, activate the virtual environment with `.venv\Scripts\activate`.
+
+### Google Sheet (US-4)
+
+1. In Google Cloud, create a service account, enable the Google Sheets API, and download its JSON key.
+2. Create a Sheet and share it with the service account's `client_email` (Editor).
+3. Set `GOOGLE_SHEET_ID` (from the Sheet URL) and `GOOGLE_SERVICE_ACCOUNT_JSON` (path to the key). Leave `AZHAI_STORAGE` empty.
+
+Each confirmed order becomes a row in the `water_can` tab. The app refuses to start if these settings are missing.
+
+### SMS (US-5)
+
+Set `TWILIO_ACCOUNT_SID` and `TWILIO_PHONE_NUMBER`, then `SMS_ENABLED=1`. With `SMS_ENABLED=0`, the SMS text is only logged.
 
 ## Layout
 

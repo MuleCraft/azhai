@@ -1,19 +1,26 @@
-"""Azhai voice core: Twilio webhook + ConversationRelay WebSocket (US-1/US-2)."""
+"""Azhai voice core: Twilio webhook + ConversationRelay WebSocket (US-1 … US-5)."""
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
-from typing import Dict, Optional
+from contextlib import asynccontextmanager
+from typing import Any, Dict, Optional
 from xml.sax.saxutils import quoteattr
 
 from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
 
-from .config import get_settings
+from adapters.fulfillment.notify import NotifyAdapter
+from adapters.storage.memory import MemoryStorage
+from adapters.storage.sheets import SheetsStorage
+
+from .config import Settings, get_settings
 from .llm import make_llm
-from .packs import load_pack
-from .twilio_auth import is_valid
+from .outbox import FulfillmentWorker, Outbox
+from .packs import Pack, load_pack
+from .tools import ToolRuntime
 from .turn_loop import Session, run_turn
+from .twilio_auth import is_valid
 
 log = logging.getLogger("azhai")
 
@@ -22,11 +29,51 @@ log = logging.getLogger("azhai")
 LANG_FOR_TWIML = "multi"
 
 
+def make_storage(settings: Settings, pack: Pack) -> Any:
+    kind = settings.storage_override or pack.storage
+    if kind == "memory":
+        storage = MemoryStorage()
+    elif kind == "sheets":
+        storage = SheetsStorage(settings.google_sheet_id, settings.google_service_account)
+    else:
+        raise RuntimeError(f"unknown storage adapter '{kind}' (pack {pack.id})")
+    if pack.shape == "slot" and not storage.supports_atomic_reserve:   # fail fast at boot, never double-book
+        raise RuntimeError(f"pack {pack.id} needs atomic reserve; '{storage.name}' storage cannot provide it")
+    return storage
+
+
+def make_fulfillment(settings: Settings, pack: Pack) -> Dict[str, Any]:
+    available = {
+        "notify": lambda: NotifyAdapter(settings.twilio_account_sid, settings.twilio_auth_token,
+                                        settings.twilio_phone_number, settings.sms_enabled),
+    }
+    unknown = [n for n in pack.fulfillment if n not in available]
+    if unknown:
+        raise RuntimeError(f"pack {pack.id} binds fulfillment {unknown}, which is not available yet")
+    return {name: available[name]() for name in pack.fulfillment}
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     pack = load_pack(settings.pack)
     llm = make_llm(settings)
-    app = FastAPI(title="Azhai", version="0.1.0")
+    storage = make_storage(settings, pack)
+    outbox = Outbox()
+    runtime = ToolRuntime(pack, storage, outbox, settings.tenant_id)
+    worker = FulfillmentWorker(outbox, make_fulfillment(settings, pack), storage)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        start = getattr(storage, "start", None)
+        if start:
+            await start()
+        worker.start()
+        log.info("azhai ready: pack=%s storage=%s fulfillment=%s", pack.id, storage.name, pack.fulfillment)
+        yield
+        await worker.stop()
+
+    app = FastAPI(title="Azhai", version="0.1.0", lifespan=lifespan)
+    app.state.storage, app.state.outbox, app.state.worker = storage, outbox, worker
 
     @app.get("/healthz")
     async def healthz() -> dict:
@@ -62,21 +109,25 @@ def create_app() -> FastAPI:
         turn: Optional[asyncio.Task] = None
 
         async def send(msg: dict) -> None:
-            await websocket.send_text(json.dumps(msg))
+            await websocket.send_text(json.dumps(msg, ensure_ascii=False))
 
         try:
             while True:
                 msg: Dict = json.loads(await websocket.receive_text())
                 kind = msg.get("type")
                 if kind == "setup":
-                    session = Session(msg.get("callSid", ""), settings.default_locale, pack)
+                    session = Session(msg.get("callSid", ""), settings.default_locale, pack, caller=msg.get("from"))
+                    # The welcome greeting is spoken by Twilio; let the model know it already happened.
+                    session.history.append({"role": "assistant", "content": pack.greeting_for(settings.default_locale)})
                     log.info("call started sid=%s", session.call_sid)
                 elif kind == "prompt" and session:
                     if turn and not turn.done():
                         turn.cancel()
-                    turn = asyncio.create_task(run_turn(session, msg.get("voicePrompt", ""), llm, send))
-                elif kind == "interrupt" and turn and not turn.done():
-                    turn.cancel()
+                    turn = asyncio.create_task(run_turn(session, msg.get("voicePrompt", ""), llm, send, runtime))
+                elif kind == "interrupt" and session:
+                    if turn and not turn.done():
+                        turn.cancel()
+                    session.interrupted, session.heard = True, msg.get("utteranceUntilInterrupt")
                 elif kind == "error":
                     log.warning("relay error: %s", msg.get("description"))
         except WebSocketDisconnect:

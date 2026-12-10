@@ -124,6 +124,13 @@ That slice is also the hackathon demo and the callable judge number.
 - Tamil/Hindi speech quality varies by STT model and TTS voice → **test each language
   on real calls early**; keep English as the reliable fallback. This is the single
   biggest quality risk.
+- Twilio's per-language defaults put **Tamil (ta-IN) speech recognition on Google
+  (`long` model)**, while `language="multi"` auto-detection requires Deepgram. Expect
+  `multi` not to cover Tamil; US-6 likely needs the caller to pick a language (voice or
+  keypad) and a ConversationRelay `language` message to switch. Verify on a real call.
+- ConversationRelay `prompt` messages carry no recognition confidence, so "fall back to
+  English on low confidence" (US-6) has to be inferred (e.g. repeated misunderstandings).
+- On Windows, `zoneinfo` needs the `tzdata` package (no system time-zone database).
 
 ---
 

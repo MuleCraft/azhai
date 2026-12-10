@@ -15,6 +15,7 @@ class Settings:
 
     pack: str = field(default_factory=lambda: os.getenv("AZHAI_PACK", "water_can"))
     default_locale: str = field(default_factory=lambda: os.getenv("AZHAI_DEFAULT_LOCALE", "en-IN"))
+    tenant_id: str = field(default_factory=lambda: os.getenv("AZHAI_TENANT", "default"))
 
     # BYO LLM: any OpenAI-compatible endpoint (OpenAI, Ollama, vLLM, gateways).
     # With no key/base URL set, an echo LLM is used so the call path runs offline.
@@ -24,6 +25,17 @@ class Settings:
 
     stt_provider: str = field(default_factory=lambda: os.getenv("STT_PROVIDER", "Deepgram"))
     tts_provider: str = field(default_factory=lambda: os.getenv("TTS_PROVIDER", "Google"))
+
+    # Storage (US-4). Empty = use the pack's binding. "memory" = local dev only, no Google needed.
+    storage_override: str = field(default_factory=lambda: os.getenv("AZHAI_STORAGE", ""))
+    google_sheet_id: str = field(default_factory=lambda: os.getenv("GOOGLE_SHEET_ID", ""))
+    # Path to a service-account JSON file, or the JSON itself.
+    google_service_account: str = field(default_factory=lambda: os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON", ""))
+
+    # SMS confirmation (US-5). With SMS_ENABLED=0 the SMS text is only logged.
+    twilio_account_sid: str = field(default_factory=lambda: os.getenv("TWILIO_ACCOUNT_SID", ""))
+    twilio_phone_number: str = field(default_factory=lambda: os.getenv("TWILIO_PHONE_NUMBER", ""))
+    sms_enabled: bool = field(default_factory=lambda: os.getenv("SMS_ENABLED") == "1")
 
 
 def get_settings() -> Settings:

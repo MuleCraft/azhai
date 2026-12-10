@@ -1,13 +1,35 @@
-"""Per-call turn loop: caller utterance in, streamed spoken tokens out."""
+"""Per-call turn loop: caller utterance in, streamed spoken tokens out (US-2), tool calls (US-3)."""
 from __future__ import annotations
 
+import asyncio
+import json
+import logging
 from dataclasses import dataclass, field
-from typing import Awaitable, Callable, Dict, List
+from typing import Any, Awaitable, Callable, Dict, List, Optional
 
-from .llm import LLMClient
+from .llm import LLMClient, ToolCall
 from .packs import Pack
 
+log = logging.getLogger("azhai.turn")
 Send = Callable[[dict], Awaitable[None]]
+MAX_TOOL_ROUNDS = 4
+
+# Engine rules for every pack: how to use the tools on a phone call. Use-case wording lives in prompt.md.
+ENGINE_RULES = """
+How to take the request (tools):
+- Whenever the caller gives details, call collect_slots with them. Say your next question in the SAME reply;
+  if the tool reports a problem you will get another turn to fix it.
+- Ask for one missing detail at a time. Use what the caller already said.
+- When nothing required is missing, read all the details back in one or two sentences and ask to confirm.
+  Only after a clear yes, call create_request with caller_confirmed true.
+- After it succeeds, say the reference one character at a time and that an SMS confirmation is coming.
+- When the caller is done, say a short goodbye and call end_call in the same reply.
+Details to collect:
+"""
+
+APOLOGY = {"ta": "மன்னிக்கவும், ஒரு சிறிய பிரச்சனை. மீண்டும் சொல்ல முடியுமா?",
+           "hi": "माफ़ कीजिए, कुछ गड़बड़ हो गई। क्या आप दोबारा बोल सकते हैं?",
+           "en": "Sorry, I had a problem. Could you say that again?"}
 
 
 @dataclass
@@ -15,22 +37,99 @@ class Session:
     call_sid: str
     locale: str
     pack: Pack
-    history: List[Dict[str, str]] = field(default_factory=list)
+    history: List[Dict[str, Any]] = field(default_factory=list)
+    caller: Optional[str] = None
+    slots: Dict[str, Any] = field(default_factory=dict)       # collected + validated details
+    refs: List[str] = field(default_factory=list)              # references created on this call
+    ending: bool = False
+    end_reason: Optional[str] = None
+    interrupted: bool = False                                  # set on interrupt; applied at the next turn
+    heard: Optional[str] = None                                # what the caller heard before interrupting
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
     def __post_init__(self) -> None:
-        self.history.append({"role": "system", "content": self.pack.system_prompt})
+        slot_lines = "\n".join(f"- {s.name}{'' if s.required else ' (optional)'}: {s.prompt}"
+                               + (f" [one of: {', '.join(s.values)}]" if s.values else "") for s in self.pack.slots)
+        self.history.append({"role": "system", "content": self.pack.system_prompt + "\n" + ENGINE_RULES + slot_lines})
+
+    def trim_last(self, heard: Optional[str]) -> None:
+        """The caller talked over the last reply: keep only what they heard (text replies only)."""
+        last = self.history[-1] if self.history else None
+        if not last or last["role"] != "assistant" or last.get("tool_calls"):
+            return
+        h = (heard or "").strip()
+        last["content"] = f"{h} … (caller interrupted here)" if h else "(caller interrupted before hearing this)"
 
 
-async def run_turn(session: Session, utterance: str, llm: LLMClient, send: Send) -> None:
-    """Stream one assistant reply. Safe to cancel on caller interrupt."""
-    session.history.append({"role": "user", "content": utterance})
-    reply: List[str] = []
-    try:
-        async for token in llm.stream_chat(session.history):
-            reply.append(token)
-            await send({"type": "text", "token": token, "last": False})
-    finally:
-        # Keep whatever was actually spoken so the model sees a coherent history after an interrupt.
-        if reply:
-            session.history.append({"role": "assistant", "content": "".join(reply).strip()})
-    await send({"type": "text", "token": "", "last": True})
+def speak_seconds(text: str) -> float:
+    """Rough time for TTS to say `text`, used to let the goodbye finish before hanging up."""
+    return min(15.0, 0.8 + len(text or "") * 0.065)
+
+
+async def _apply_tools(session: Session, text: str, calls: List[ToolCall], runtime: Any) -> None:
+    """Append the assistant's tool calls and their results together, so history stays valid."""
+    session.history.append({"role": "assistant", "content": text or None, "tool_calls": [
+        {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": json.dumps(c.arguments)}}
+        for c in calls]})
+    for c in calls:
+        result = await runtime.run(c.name, c.arguments, session)
+        log.info("tool %s -> %s", c.name, "ok" if result.get("ok") else result.get("error") or result.get("problems"))
+        session.history.append({"role": "tool", "tool_call_id": c.id, "content": json.dumps(result, ensure_ascii=False)})
+
+
+async def run_turn(session: Session, utterance: str, llm: LLMClient, send: Send,
+                   runtime: Any = None, end_delay: Callable[[str], float] = speak_seconds) -> None:
+    """Stream one assistant reply, running tools between rounds. Safe to cancel on caller interrupt:
+    only the streaming phase is interrupted; a tool round (e.g. saving the order) always completes."""
+    async with session.lock:
+        if session.interrupted:      # cut the interrupted reply down to what the caller actually heard
+            session.trim_last(session.heard)
+            session.interrupted, session.heard = False, None
+        session.history.append({"role": "user", "content": utterance})
+        tools = runtime.definitions() if runtime else None
+        spoken: List[str] = []
+        try:
+            for _ in range(MAX_TOOL_ROUNDS):
+                reply: List[str] = []
+                calls: List[ToolCall] = []
+                try:
+                    async for ev in llm.stream_chat(session.history, tools):
+                        if isinstance(ev, ToolCall):
+                            calls.append(ev)
+                        else:
+                            reply.append(ev)
+                            await send({"type": "text", "token": ev, "last": False})
+                except asyncio.CancelledError:
+                    # Keep whatever was actually spoken so the model sees a coherent history after an interrupt.
+                    if reply:
+                        session.history.append({"role": "assistant", "content": "".join(reply).strip()})
+                    raise
+                text = "".join(reply)
+                spoken.append(text)
+                if not calls:
+                    if text.strip():
+                        session.history.append({"role": "assistant", "content": text.strip()})
+                    break
+                tool_round = asyncio.ensure_future(_apply_tools(session, text, calls, runtime))
+                try:
+                    await asyncio.shield(tool_round)
+                except asyncio.CancelledError:
+                    await tool_round      # finish the round (history stays valid) before giving up the lock
+                    raise
+                if session.ending:
+                    break
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("turn failed")
+            sorry = APOLOGY.get(session.locale.split("-")[0], APOLOGY["en"])
+            await send({"type": "text", "token": sorry, "last": False})
+            last = session.history[-1]
+            if last["role"] == "assistant" and last.get("tool_calls"):
+                session.history.pop()        # never leave a tool call without its result
+            session.history.append({"role": "assistant", "content": sorry})
+            spoken.append(sorry)
+        await send({"type": "text", "token": "", "last": True})
+    if session.ending:
+        await asyncio.sleep(end_delay("".join(spoken)))       # let the goodbye finish playing
+        await send({"type": "end", "handoffData": json.dumps({"reason": session.end_reason})})

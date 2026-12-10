@@ -8,12 +8,22 @@ greeting:
   ta-IN: "வணக்கம், அழைத்ததற்கு நன்றி. இங்கே தண்ணீர் கேன் ஆர்டர் செய்யலாம். நான் எப்படி உதவலாம்?"
   hi-IN: "नमस्ते, कॉल करने के लिए धन्यवाद। यहाँ आप पानी का कैन ऑर्डर कर सकते हैं। मैं कैसे मदद करूँ?"
 
-# Slots are used from US-3 onward.
+# US-3: the agent collects these through the collect_slots tool; types and limits are checked by the engine.
 slots:
-  - { name: quantity, prompt: "How many cans do you need?" }
-  - { name: address, prompt: "What is the delivery address?" }
+  - { name: customer_name, prompt: "What name should the order be under?" }
+  - { name: quantity, prompt: "How many 20 litre cans do you need?", type: integer, min: 1, max: 10 }
+  - { name: address, prompt: "What is the delivery address, with a landmark?" }
   - { name: time_window, prompt: "When should we deliver?", required: false }
 
-# Adapter bindings are wired in US-4 / US-5.
+# Append-only order: no slot booking, so the Sheets store is enough (LLD §10).
+shape: order
+ref_prefix: WC
+
+# US-4: the Sheet is the record. US-5: SMS goes out from the outbox, off the call path.
 storage: sheets
-fulfillment: [sheets, notify]
+fulfillment: [notify]
+
+confirmation_sms:
+  en-IN: "Ungal water cans: {{quantity}} can(s) for {{customer_name}} to {{address}}. Ref {{ref}}. Thank you!"
+  ta-IN: "தண்ணீர் கேன் ஆர்டர்: {{customer_name}} அவர்களுக்கு {{quantity}} கேன், {{address}}. எண் {{ref}}. நன்றி!"
+  hi-IN: "पानी कैन ऑर्डर: {{customer_name}} के लिए {{quantity}} कैन, {{address}}. संख्या {{ref}}. धन्यवाद!"

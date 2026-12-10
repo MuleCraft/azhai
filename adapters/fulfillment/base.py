@@ -10,6 +10,7 @@ class FulfillmentResult:
     ok: bool
     external_ref: Optional[str] = None
     error: Optional[str] = None
+    retryable: bool = True   # False = permanent failure: dead-letter instead of retrying
 
 
 class FulfillmentAdapter(Protocol):

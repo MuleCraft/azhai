@@ -1,0 +1,151 @@
+"""Google Sheets store (LLD §10): zero infrastructure, and the owner's dashboard.
+
+One tab per service_type. Columns: the generic record fields, then one column per payload
+field (added as they first appear), then raw_json. request_id is the dedupe key.
+All Sheet calls go through ONE serialized writer (Sheets rate-limits and races on
+concurrent writes — see CLAUDE.md known quirks). Sheets cannot check-and-set, so
+supports_atomic_reserve is False and slot packs must not bind to it.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from datetime import datetime, timezone
+from typing import Any, Callable, Dict, List, Optional
+
+from .base import RecordRef
+
+BASE_COLUMNS = ["request_id", "ref", "created_at", "updated_at", "status", "caller", "locale", "external_ref"]
+RAW = "raw_json"
+
+
+def open_spreadsheet(spreadsheet_id: str, credentials: str):
+    import gspread
+
+    if not spreadsheet_id or not credentials:
+        raise RuntimeError("Sheets storage needs GOOGLE_SHEET_ID and GOOGLE_SERVICE_ACCOUNT_JSON "
+                           "(or set AZHAI_STORAGE=memory for local development)")
+    if credentials.strip().startswith("{"):
+        return gspread.service_account_from_dict(json.loads(credentials)).open_by_key(spreadsheet_id)
+    return gspread.service_account(filename=os.path.expanduser(credentials)).open_by_key(spreadsheet_id)
+
+
+class SheetTable:
+    """Synchronous helpers over a gspread Spreadsheet. Only ever called through SheetsStorage._run."""
+
+    def __init__(self, spreadsheet: Any) -> None:
+        self.ss = spreadsheet
+        self.tabs: Dict[str, Any] = {}
+        self.headers: Dict[str, List[str]] = {}
+
+    def tab(self, name: str):
+        if name not in self.tabs:
+            try:
+                ws = self.ss.worksheet(name)
+            except Exception:   # gspread.WorksheetNotFound
+                ws = self.ss.add_worksheet(title=name, rows=1000, cols=30)
+            header = ws.row_values(1)
+            if not header:
+                header = BASE_COLUMNS + [RAW]
+                ws.update([header], "A1")
+            self.tabs[name], self.headers[name] = ws, header
+        return self.tabs[name]
+
+    def find_row(self, name: str, request_id: str) -> Optional[int]:
+        col = self.tab(name).col_values(1)
+        return next((i for i, v in enumerate(col, start=1) if i > 1 and v == request_id), None)
+
+    def append(self, name: str, rec: Dict[str, Any]) -> bool:
+        if self.find_row(name, rec["request_id"]):
+            return False                                   # already there: idempotent
+        payload = rec.get("payload") or {}
+        header = self.headers[name]
+        missing = [k for k in payload if k not in header]
+        if missing:
+            header = header + missing
+            self.tab(name).update([header], "A1")
+            self.headers[name] = header
+        values = {**rec, **payload, RAW: json.dumps(payload, ensure_ascii=False)}
+        row = ["" if values.get(h) is None else str(values.get(h)) for h in header]
+        self.tab(name).append_row(row, value_input_option="RAW")
+        return True
+
+    def update(self, name: str, request_id: str, changes: Dict[str, Any]) -> bool:
+        r = self.find_row(name, request_id)
+        if not r:
+            return False
+        for k, v in changes.items():
+            if v is not None and k in self.headers[name]:
+                self.tab(name).update_cell(r, self.headers[name].index(k) + 1, str(v))
+        return True
+
+    def records(self, name: str) -> List[Dict[str, Any]]:
+        # numericise_ignore keeps "+91..." phone numbers and refs as text
+        return self.tab(name).get_all_records(numericise_ignore=["all"])
+
+
+class SheetsStorage:
+    name = "sheets"
+    supports_atomic_reserve = False
+
+    def __init__(self, spreadsheet_id: str, credentials: str, opener: Callable[[str, str], Any] = open_spreadsheet):
+        self.spreadsheet_id, self.credentials, self.opener = spreadsheet_id, credentials, opener
+        self.table: Optional[SheetTable] = None
+        self._lock = asyncio.Lock()                        # the single serialized writer
+        self._tab_of: Dict[str, str] = {}
+
+    async def start(self) -> None:
+        ss = await asyncio.to_thread(self.opener, self.spreadsheet_id, self.credentials)
+        self.table = SheetTable(ss)
+
+    async def _run(self, fn, *args):
+        async with self._lock:
+            return await asyncio.to_thread(fn, *args)
+
+    async def create(self, rec: Dict[str, Any]) -> RecordRef:
+        await self._run(self.table.append, rec["service_type"], rec)
+        self._tab_of[rec["request_id"]] = rec["service_type"]
+        return RecordRef(rec["request_id"])
+
+    def _row_to_record(self, tab: str, row: Dict[str, Any]) -> Dict[str, Any]:
+        rec = {k: (row.get(k) or None) for k in BASE_COLUMNS}
+        rec["service_type"] = tab
+        rec["payload"] = json.loads(row.get(RAW) or "{}")
+        return rec
+
+    async def get(self, request_id: str) -> Optional[Dict[str, Any]]:
+        tab = self._tab_of.get(request_id)
+        if not tab:
+            return None
+        for row in await self._run(self.table.records, tab):
+            if row.get("request_id") == request_id:
+                return self._row_to_record(tab, row)
+        return None
+
+    async def update_status(self, request_id: str, status: str, external_ref: Optional[str] = None) -> None:
+        tab = self._tab_of.get(request_id)
+        if tab:
+            now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            await self._run(self.table.update, tab, request_id,
+                            {"status": status, "external_ref": external_ref, "updated_at": now})
+
+    async def query(self, spec: Dict[str, Any]) -> List[Dict[str, Any]]:
+        tab = spec.get("service_type")
+        if not tab:
+            raise ValueError("Sheets query needs service_type (one tab per service)")
+        out = []
+        for row in await self._run(self.table.records, tab):
+            rec = self._row_to_record(tab, row)
+            if spec.get("status") and rec["status"] != spec["status"]:
+                continue
+            if spec.get("caller") and rec["caller"] != spec["caller"]:
+                continue
+            if spec.get("ref") and str(rec["ref"] or "").upper() != str(spec["ref"]).upper():
+                continue
+            out.append(rec)
+        out.sort(key=lambda r: r.get("created_at") or "", reverse=True)
+        return out[: spec.get("limit", 50)]
+
+    async def reserve(self, slot_key: str) -> bool:
+        raise NotImplementedError("Sheets cannot reserve slots atomically; bind slot packs to Postgres")
