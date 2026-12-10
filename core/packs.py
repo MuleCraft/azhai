@@ -47,6 +47,7 @@ class Slot(BaseModel):
     min: Optional[int] = None        # integer
     max: Optional[int] = None
     values: Optional[List[str]] = None   # enum
+    remember: bool = False           # offer it back to a returning caller (name, address), never quantities or times
 
     def json_schema(self) -> Dict[str, Any]:
         if self.type == "integer":
@@ -158,6 +159,7 @@ class Pack(BaseModel):
     service_type: str
     locales: List[str]
     greeting: Dict[str, str]
+    greeting_returning: Dict[str, str] = {}   # per locale; {{slot}} placeholders from the caller's last request
     slots: List[Slot] = []
     shape: str = "order"               # order (append-only) | slot (needs atomic reserve)
     ref_prefix: str = "RQ"             # short reference read out to the caller, e.g. WC4821
@@ -168,7 +170,13 @@ class Pack(BaseModel):
     menu: Optional[PackMenu] = None        # name + keywords in the call menu
     system_prompt: str = ""
 
-    def greeting_for(self, locale: str) -> str:
+    def greeting_for(self, locale: str, known: Optional[Dict[str, Any]] = None) -> str:
+        """The welcome line; for a returning caller, the personal one if every placeholder is known."""
+        template = self._for_locale(self.greeting_returning, locale) if known else None
+        if template:
+            names = re.findall(r"\{\{(\w+)\}\}", template)
+            if all(known.get(n) for n in names):
+                return re.sub(r"\{\{(\w+)\}\}", lambda m: str(known[m.group(1)]), template)
         return self._for_locale(self.greeting, locale) or self.greeting[self.locales[0]]
 
     def slot(self, name: str) -> Optional[Slot]:

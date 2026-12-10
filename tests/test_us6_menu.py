@@ -55,7 +55,7 @@ def test_unclear_input_is_asked_again_then_the_call_ends_politely():
     m = CallMenu(PACKS, ["ta-IN", "en-IN"])
     m.on_digit("1")
     for _ in range(MAX_MISSES - 1):
-        step = m.on_digit("9")
+        step = m.on_digit("7")
         assert not step.end and step.messages[0]["token"].startswith("மன்னிக்கவும்") and len(step.messages) == 2
     step = m.on_speech("hmm")
     assert step.end and "மீண்டும் அழைக்கவும்" in step.messages[0]["token"]

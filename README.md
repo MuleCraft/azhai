@@ -14,6 +14,9 @@ Azhai (அழை, "to call") lets a local grocery, clinic or service shop run it
   reserves each time atomically, so two callers can never get the same appointment. No symptoms are collected.
 - **US-6 + menu:** with several packs (`AZHAI_PACK=water_can,doctor`), one number asks for the language (each
   option spoken in its own language), then the service, by keypad or voice, and hands the call to that pack.
+- **Returning callers:** a caller from the same number is greeted by name, and details marked `remember: true`
+  (name, address, patient) are offered back for a quick yes instead of being asked again. Quantities, dates and
+  times are always asked fresh. With the menu, they skip the language question (press 9 to change it).
 - Next: US-7 (silence, off-topic), then the grocery, puncture and car service packs.
 
 ## Run it locally
@@ -59,6 +62,12 @@ python scripts/simulate.py           # /press 1 for Tamil, then say "தண்�
 
 Each pack's menu name and the words callers may say are in its manifest under `menu`. Packs keep
 their own storage binding (water_can on Sheets, doctor on Postgres).
+
+### Returning callers
+
+Matching is by the caller's phone number, within the same tenant and service; hidden numbers are
+treated as new. Caller ID can be spoofed, so remembered details are only offered back for
+confirmation (the agent reads back the address it has) — never used to act without a yes.
 
 ### Doctor appointments (Postgres)
 

@@ -37,6 +37,15 @@ Appointments:
 - If create_request says the time was just taken, apologise and offer the nearest free times it gives.
 """
 
+# Returning caller (same phone number): offer back what they told us last time instead of asking again.
+RETURNING_RULES = """
+Returning caller: this phone number has used the service before. From their last request ({ref}, {when}):
+{known}
+Do not ask for these again from scratch. Confirm them in one short question, for example
+"Same address as last time, 5 Gandhi Street?", and save them with collect_slots once the caller agrees.
+If something changed, take the new value. Ask only for details that are new this time.
+"""
+
 APOLOGY = {"ta": "மன்னிக்கவும், ஒரு சிறிய பிரச்சனை. மீண்டும் சொல்ல முடியுமா?",
            "hi": "माफ़ कीजिए, कुछ गड़बड़ हो गई। क्या आप दोबारा बोल सकते हैं?",
            "en": "Sorry, I had a problem. Could you say that again?"}
@@ -57,6 +66,7 @@ class Session:
     interrupted: bool = False                                  # set on interrupt; applied at the next turn
     heard: Optional[str] = None                                # what the caller heard before interrupting
     reserved: set = field(default_factory=set)                 # slot packs: reserved, not yet saved
+    recalled: Dict[str, Any] = field(default_factory=dict)     # ToolRuntime.recall() for a returning caller
     lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
     def __post_init__(self) -> None:
@@ -68,6 +78,11 @@ class Session:
             now = sc.now()
             prompt += SLOT_RULES + (f"Today is {now:%A, %d %B %Y}; the time now is {now:%H:%M}.\n"
                                     f"Opening hours: {sc.describe()}. Appointments every {sc.slot_minutes} minutes.\n")
+        known = self.recalled.get("known") or {}
+        if known:
+            prompt += RETURNING_RULES.format(ref=self.recalled.get("ref") or "earlier",
+                                             when=str(self.recalled.get("created_at") or "")[:10] or "earlier",
+                                             known="\n".join(f"- {k}: {v}" for k, v in known.items()))
         self.history.append({"role": "system", "content": prompt})
 
     def trim_last(self, heard: Optional[str]) -> None:

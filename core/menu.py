@@ -8,6 +8,9 @@
 
 Deterministic (no LLM), so it is fast and testable. Unclear input is asked again;
 after MAX_MISSES the call ends politely. A step with one option is skipped.
+
+A returning caller (same number) is not asked the language again: they are welcomed back
+in the language of their last request and can press CHANGE_LANGUAGE_KEY to pick another.
 """
 from __future__ import annotations
 
@@ -19,6 +22,7 @@ from .languages import LANGUAGES, switch_message
 from .packs import Pack
 
 MAX_MISSES = 3
+CHANGE_LANGUAGE_KEY = "9"
 
 NUMBER_WORDS = {
     1: ["one", "onnu", "onru", "ஒன்று", "ஒண்ணு", "ஒன்னு", "एक"],
@@ -30,13 +34,16 @@ NUMBER_WORDS = {
 }
 
 TEXT = {
-    "en": {"intro": "Which service do you need?", "item": "For {name}, press {key}.",
+    "en": {"back": "Hello again!", "change": "To change the language, press 9.",
+           "intro": "Which service do you need?", "item": "For {name}, press {key}.",
            "outro": "You can also just say it.", "again": "Sorry, I didn't catch that.",
            "bye": "Sorry, I could not understand. Please call again. Goodbye!"},
-    "ta": {"intro": "உங்களுக்கு எந்த சேவை வேண்டும்?", "item": "{name} – {key} அழுத்தவும்.",
+    "ta": {"back": "மீண்டும் வணக்கம்!", "change": "மொழியை மாற்ற 9 அழுத்தவும்.",
+           "intro": "உங்களுக்கு எந்த சேவை வேண்டும்?", "item": "{name} – {key} அழுத்தவும்.",
            "outro": "அல்லது சேவையின் பெயரைச் சொல்லவும்.", "again": "மன்னிக்கவும், சரியாகக் கேட்கவில்லை.",
            "bye": "மன்னிக்கவும், புரியவில்லை. தயவுசெய்து மீண்டும் அழைக்கவும். நன்றி!"},
-    "hi": {"intro": "आपको कौन सी सेवा चाहिए?", "item": "{name} के लिए {key} दबाएँ।",
+    "hi": {"back": "फिर से नमस्ते!", "change": "भाषा बदलने के लिए 9 दबाएँ।",
+           "intro": "आपको कौन सी सेवा चाहिए?", "item": "{name} के लिए {key} दबाएँ।",
            "outro": "या सेवा का नाम बोलें।", "again": "माफ़ कीजिए, मैं समझ नहीं पाई।",
            "bye": "माफ़ कीजिए, समझ नहीं आया। कृपया फिर से कॉल करें। धन्यवाद!"},
 }
@@ -88,25 +95,35 @@ class Step:
 
 
 class CallMenu:
-    def __init__(self, packs: List[Pack], languages: List[str]) -> None:
+    def __init__(self, packs: List[Pack], languages: List[str], returning_locale: Optional[str] = None) -> None:
+        if len(packs) >= int(CHANGE_LANGUAGE_KEY):
+            raise ValueError(f"the menu supports at most {int(CHANGE_LANGUAGE_KEY) - 1} services")
         self.packs, self.languages = packs, languages
         self.locale = languages[0]
         self.phase = "language" if len(languages) > 1 else "service"
         self.misses = 0
+        self.returning = returning_locale in languages and len(languages) > 1
+        if self.returning:
+            self.locale, self.phase = returning_locale, "service"
 
     # -- what to say
 
     def opening(self) -> Step:
         if self.phase == "language":
             return Step([say(LANGUAGES[c]["choose"].format(key=i), lang=c) for i, c in enumerate(self.languages, 1)])
+        if self.returning:
+            return self._service_menu([switch_message(self.locale)], welcome_back=True)
         return self._service_menu([])
 
-    def _service_menu(self, before: List[Dict[str, Any]]) -> Step:
-        if len(self.packs) == 1:
-            return Step(before, pack=self.packs[0])
+    def _service_menu(self, before: List[Dict[str, Any]], welcome_back: bool = False) -> Step:
         t = _text(self.locale)
+        if len(self.packs) == 1:              # nothing to choose: go straight to the service
+            return Step(before, pack=self.packs[0])
         items = " ".join(t["item"].format(name=self._name(p), key=i) for i, p in enumerate(self.packs, 1))
-        return Step(before + [say(f"{t['intro']} {items} {t['outro']}")])
+        line = f"{t['intro']} {items} {t['outro']}" if len(self.packs) > 1 else ""
+        if welcome_back:
+            line = f"{t['back']} {line} {t['change']}".replace("  ", " ")
+        return Step(before + [say(line.strip())])
 
     def _name(self, p: Pack) -> str:
         names = p.menu.name if p.menu else {}
@@ -115,6 +132,9 @@ class CallMenu:
     # -- what the caller did
 
     def on_digit(self, digit: str) -> Step:
+        if digit == CHANGE_LANGUAGE_KEY and self.phase == "service" and len(self.languages) > 1:
+            self.phase, self.returning, self.misses = "language", False, 0
+            return self.opening()
         n = int(digit) if digit.isdigit() else 0
         return self._choose(n - 1 if 1 <= n <= self._count() else None)
 

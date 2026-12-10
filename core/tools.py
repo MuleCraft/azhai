@@ -12,8 +12,10 @@ so two callers can never both get the same appointment.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import re
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
@@ -58,6 +60,29 @@ class ToolRuntime:
                             "Say a short goodbye in the same reply first.",
              "parameters": _obj({"reason": {"type": "string", "enum": ["completed", "caller_done", "off_topic", "other"]}}, ["reason"])},
         ]
+
+    async def recall(self, caller: Optional[str], timeout: float = 2.0) -> Dict[str, Any]:
+        """What this caller told us last time (remembered slots only, same tenant + service).
+
+        Never blocks or breaks a call: no number, a hidden number, a slow or failing store -> {}.
+        """
+        if not caller or not re.fullmatch(r"\+\d{8,15}", caller):
+            return {}
+        try:
+            rows = await asyncio.wait_for(self.storage.query(
+                {"tenant_id": self.tenant_id, "service_type": self.pack.service_type, "caller": caller, "limit": 5}),
+                timeout)
+        except Exception:
+            log.warning("recall failed for %s; continuing as a new caller", self.pack.service_type, exc_info=True)
+            return {}
+        rows = [r for r in rows if r.get("caller") == caller and r.get("status") not in ("cancelled", "failed")]
+        if not rows:
+            return {}
+        last = rows[0]
+        payload = last.get("payload") or {}
+        known = {sl.name: payload[sl.name] for sl in self.pack.slots if sl.remember and payload.get(sl.name)}
+        return {"known": known, "locale": last.get("locale"), "ref": last.get("ref"),
+                "created_at": last.get("created_at"), "requests": len(rows)}
 
     async def run(self, name: str, args: Dict[str, Any], session: "Session") -> Dict[str, Any]:
         fn = getattr(self, f"_t_{name}", None)

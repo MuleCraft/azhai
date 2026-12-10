@@ -115,6 +115,12 @@ def create_app() -> FastAPI:
     app.state.storage, app.state.outbox, app.state.worker = first.storage, first.outbox, first.worker
     app.state.runtimes = runtimes
 
+    async def last_locale(caller: Optional[str]) -> Optional[str]:
+        """Language of this caller's most recent request in any service (returning callers skip that question)."""
+        found = await asyncio.gather(*[rt.tools.recall(caller) for rt in runtimes.values()])
+        found = [f for f in found if f.get("locale")]
+        return max(found, key=lambda f: str(f.get("created_at") or ""))["locale"] if found else None
+
     @app.get("/healthz")
     async def healthz() -> dict:
         return {"ok": True, "pack": ",".join(p.id for p in packs)}
@@ -132,7 +138,8 @@ def create_app() -> FastAPI:
             relay = (f"<ConversationRelay url={quoteattr(ws_url)} language={quoteattr(languages[0])} "
                      f"dtmfDetection=\"true\">{twiml_language_elements(languages)}</ConversationRelay>")
         else:
-            greeting = packs[0].greeting_for(settings.default_locale)
+            recalled = await first.tools.recall(params.get("From"))
+            greeting = packs[0].greeting_for(settings.default_locale, recalled.get("known"))
             relay = (f"<ConversationRelay url={quoteattr(ws_url)} welcomeGreeting={quoteattr(greeting)} "
                      f"language={quoteattr(LANG_FOR_TWIML)} "
                      f"transcriptionProvider={quoteattr(settings.stt_provider)} "
@@ -163,8 +170,9 @@ def create_app() -> FastAPI:
                 await send(m)
             if step.pack:
                 runtime = runtimes[step.pack.id]
-                session = Session(call["sid"], menu.locale, step.pack, caller=call["from"])
-                greeting = step.pack.greeting_for(menu.locale)
+                recalled = await runtime.tools.recall(call["from"])
+                session = Session(call["sid"], menu.locale, step.pack, caller=call["from"], recalled=recalled)
+                greeting = step.pack.greeting_for(menu.locale, recalled.get("known"))
                 session.history.append({"role": "assistant", "content": greeting})
                 await send({"type": "text", "token": greeting, "last": True})
                 log.info("call sid=%s routed to %s (%s)", call["sid"], step.pack.id, menu.locale)
@@ -180,14 +188,16 @@ def create_app() -> FastAPI:
                     call = {"sid": msg.get("callSid", ""), "from": msg.get("from")}
                     log.info("call started sid=%s", call["sid"])
                     if menu_mode:
-                        menu = CallMenu(packs, languages)
+                        menu = CallMenu(packs, languages, returning_locale=await last_locale(call["from"]))
                         await apply(menu.opening())
                     else:
                         runtime = first
-                        session = Session(call["sid"], settings.default_locale, packs[0], caller=call["from"])
+                        recalled = await first.tools.recall(call["from"])
+                        session = Session(call["sid"], settings.default_locale, packs[0], caller=call["from"],
+                                          recalled=recalled)
                         # The welcome greeting is spoken by Twilio; let the model know it already happened.
-                        session.history.append({"role": "assistant",
-                                                "content": packs[0].greeting_for(settings.default_locale)})
+                        session.history.append({"role": "assistant", "content": packs[0].greeting_for(
+                            settings.default_locale, recalled.get("known"))})
                 elif kind == "dtmf" and menu and session is None:
                     await apply(menu.on_digit(str(msg.get("digit", ""))))
                 elif kind == "prompt" and menu and session is None:
