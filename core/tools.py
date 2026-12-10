@@ -43,7 +43,8 @@ class ToolRuntime:
              "description": "Look up an earlier request made from this phone, by reference number (leave empty for the latest).",
              "parameters": _obj({"reference": {"type": "string"}}, [])},
             {"name": "end_call",
-             "description": "Hang up. Say a short goodbye in the same reply first.",
+             "description": "Hang up, only when the caller has said they are finished (or wants to stop). "
+                            "Say a short goodbye in the same reply first.",
              "parameters": _obj({"reason": {"type": "string", "enum": ["completed", "caller_done", "off_topic", "other"]}}, ["reason"])},
         ]
 
@@ -110,7 +111,16 @@ class ToolRuntime:
                                           "details": r.get("payload")} for r in rows]}
 
     async def _t_end_call(self, args: Dict[str, Any], s: "Session") -> Dict[str, Any]:
-        s.ending, s.end_reason = True, args.get("reason") or "completed"
+        reason = args.get("reason") or "completed"
+        # Guards against a model hanging up by mistake: the caller would hear silence, then a dead line.
+        if not (s.reply_text or "").strip():
+            return {"ok": False, "error": "not ended: say a short goodbye in the same reply first, "
+                                          "and only end when the caller is finished"}
+        if s.slots and reason != "caller_done":
+            return {"ok": False, "error": "not ended: a request is in progress and not placed yet. Continue "
+                                          "with the next question; end only if the caller says they want to stop "
+                                          "(reason caller_done)", "missing": self.pack.missing(s.slots)}
+        s.ending, s.end_reason = True, reason
         return {"ok": True}
 
 

@@ -32,7 +32,7 @@ class NotifyAdapter:
         if not body:
             return FulfillmentResult(ok=True, error="pack has no confirmation_sms")
         if not self.enabled:
-            log.info("[sms dry-run] %s to %s: %s", req.get("ref"), mask(to), body)
+            log.info("[sms dry-run] %s to %s (%d characters; not sent, SMS_ENABLED=0)", req.get("ref"), mask(to), len(body))
             return FulfillmentResult(ok=True, external_ref="dry-run")
         if not (to and to.startswith("+")):
             return FulfillmentResult(ok=False, error="caller number is not E.164", retryable=False)

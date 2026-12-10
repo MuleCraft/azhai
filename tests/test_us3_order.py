@@ -147,3 +147,31 @@ async def test_status_lookup_only_shows_the_callers_own_orders(runtime):
     assert not (await runtime.run("check_request_status", {"reference": ref}, stranger))["ok"]
     r = await runtime.run("check_request_status", {"reference": " ".join(ref.lower())}, mine)
     assert r["ok"] and r["requests"][0]["reference"] == ref
+
+
+def test_model_cannot_hang_up_silently_or_mid_order(monkeypatch):
+    """Seen on a real run: the model saved the quantity and called end_call with no goodbye."""
+    llm = ScriptedLLM(
+        [("collect_slots", {"quantity": 2}), ("end_call", {"reason": "other"})],     # silent hang-up attempt
+        ["Two cans. What name should the order be under?"],
+        ["Okay, bye!", ("end_call", {"reason": "other"})],                           # goodbye, but mid-order
+        ["What name should the order be under?"],
+    )
+    app = app_with(monkeypatch, llm)
+    with TestClient(app) as client, client.websocket_connect("/ws") as ws:
+        ws.send_text(json.dumps(SETUP))
+        say(ws, "I want 2 water cans")
+        text, other = reply(ws)
+        assert text == "Two cans. What name should the order be under?" and other == []
+        say(ws, "hmm")
+        text, other = reply(ws)
+        assert text.endswith("What name should the order be under?") and other == []
+    results = [m for m in llm.calls[-1]["messages"] if m["role"] == "tool"]
+    assert "say a short goodbye" in results[1]["content"] and "in progress" in results[2]["content"]
+
+
+async def test_caller_can_still_stop_mid_order(runtime):
+    s = session()
+    await runtime.run("collect_slots", {"quantity": 2}, s)
+    s.reply_text = "No problem, goodbye!"
+    assert (await runtime.run("end_call", {"reason": "caller_done"}, s))["ok"] and s.ending

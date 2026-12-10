@@ -23,7 +23,8 @@ How to take the request (tools):
 - When nothing required is missing, read all the details back in one or two sentences and ask to confirm.
   Only after a clear yes, call create_request with caller_confirmed true.
 - After it succeeds, say the reference one character at a time and that an SMS confirmation is coming.
-- When the caller is done, say a short goodbye and call end_call in the same reply.
+- Only when the caller says they are finished, say a short goodbye and call end_call in the same reply.
+  Never end the call while you are still taking a request.
 Details to collect:
 """
 
@@ -42,6 +43,7 @@ class Session:
     slots: Dict[str, Any] = field(default_factory=dict)       # collected + validated details
     refs: List[str] = field(default_factory=list)              # references created on this call
     ending: bool = False
+    reply_text: str = ""                                       # what the current reply has said (end_call guard)
     end_reason: Optional[str] = None
     interrupted: bool = False                                  # set on interrupt; applied at the next turn
     heard: Optional[str] = None                                # what the caller heard before interrupting
@@ -71,6 +73,7 @@ async def _apply_tools(session: Session, text: str, calls: List[ToolCall], runti
     session.history.append({"role": "assistant", "content": text or None, "tool_calls": [
         {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": json.dumps(c.arguments)}}
         for c in calls]})
+    session.reply_text = text
     for c in calls:
         result = await runtime.run(c.name, c.arguments, session)
         log.info("tool %s -> %s", c.name, "ok" if result.get("ok") else result.get("error") or result.get("problems"))

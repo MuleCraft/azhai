@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from contextlib import asynccontextmanager
 from typing import Any, Dict, Optional
 from xml.sax.saxutils import quoteattr
@@ -55,6 +56,9 @@ def make_fulfillment(settings: Settings, pack: Pack) -> Dict[str, Any]:
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    # Our own INFO lines (call started, order captured, SMS) next to uvicorn's. No PII in them.
+    logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO").upper(),
+                        format="%(levelname)s:     %(name)s  %(message)s")
     pack = load_pack(settings.pack)
     llm = make_llm(settings)
     storage = make_storage(settings, pack)
