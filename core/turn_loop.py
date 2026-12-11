@@ -41,9 +41,15 @@ Appointments:
 RETURNING_RULES = """
 Returning caller: this phone number has used the service before. From their last request ({ref}, {when}):
 {known}
-Do not ask for these again from scratch. Confirm them in one short question, for example
-"Same address as last time, 5 Gandhi Street?", and save them with collect_slots once the caller agrees.
-If something changed, take the new value. Ask only for details that are new this time.
+Greet them by name in your first reply. Do not ask for these details again: save them with collect_slots
+right away, ask only for what is new this time (like the quantity or the date), and include the saved
+details in your single read-back before placing the request. If the caller changes something, use the new value.
+"""
+
+# The caller chose the call language in the menu: stay in it (the speech voice is set for that language).
+LANGUAGE_RULE = """
+Call language: {name}. Always reply in {name}, even when the caller says a name, an address or a single
+English word. Switch only if the caller asks to speak another language.
 """
 
 APOLOGY = {"ta": "மன்னிக்கவும், ஒரு சிறிய பிரச்சனை. மீண்டும் சொல்ல முடியுமா?",
@@ -67,6 +73,7 @@ class Session:
     heard: Optional[str] = None                                # what the caller heard before interrupting
     reserved: set = field(default_factory=set)                 # slot packs: reserved, not yet saved
     recalled: Dict[str, Any] = field(default_factory=dict)     # ToolRuntime.recall() for a returning caller
+    fixed_language: bool = False                               # chosen in the menu: reply only in it
     lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
     def __post_init__(self) -> None:
@@ -78,6 +85,9 @@ class Session:
             now = sc.now()
             prompt += SLOT_RULES + (f"Today is {now:%A, %d %B %Y}; the time now is {now:%H:%M}.\n"
                                     f"Opening hours: {sc.describe()}. Appointments every {sc.slot_minutes} minutes.\n")
+        if self.fixed_language:
+            from .languages import LANGUAGES
+            prompt += LANGUAGE_RULE.format(name=LANGUAGES.get(self.locale, {}).get("name", self.locale))
         known = self.recalled.get("known") or {}
         if known:
             prompt += RETURNING_RULES.format(ref=self.recalled.get("ref") or "earlier",

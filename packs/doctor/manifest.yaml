@@ -16,6 +16,7 @@ greeting_returning:
 menu:
   name: { en-IN: "a doctor appointment", ta-IN: "டாக்டர் அப்பாயின்ட்மென்ட்", hi-IN: "डॉक्टर से मिलने का समय" }
   keywords: [doctor, appointment, clinic, hospital, டாக்டர், மருத்துவர், அப்பாயின்ட்மென்ட், கிளினிக், डॉक्टर, क्लिनिक]
+  description: "book a visit with the clinic's general physician (any health complaint, check-up, consultation)"
 
 # No symptoms or other health details are collected (CLAUDE.md: no health data in the demo).
 slots:

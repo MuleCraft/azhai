@@ -21,7 +21,7 @@ async def main() -> None:
     speaking = {"v": ""}
     async with websockets.connect(url) as ws:
         await ws.send(json.dumps({"type": "setup", "callSid": "CAsim", "from": caller, "to": "+10000000000"}))
-        print(f"connected to {url} as {caller}. With one pack, Twilio plays the greeting, so it is not shown here.")
+        print(f"connected to {url} as {caller}. (With a single service, Twilio itself plays the greeting, so it is not shown.)")
 
         async def reader() -> None:
             async for raw in ws:

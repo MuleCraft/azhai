@@ -151,6 +151,7 @@ class PackMenu(BaseModel):
     """How the call menu names this service (one phone number, several packs)."""
     name: Dict[str, str] = {}          # per locale, e.g. {"ta-IN": "தண்ணீர் கேன்"}
     keywords: List[str] = []           # words a caller may say to pick it, in any language
+    description: str = ""              # one line for the service router ("what callers come for")
 
 
 class Pack(BaseModel):

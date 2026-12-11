@@ -1,52 +1,54 @@
-"""Call menu (US-6 + routing): one phone number, the caller picks a language, then a service.
+"""Call menu (US-6 + routing): one phone number, the caller picks a language, then says what they need.
 
   1. Language: each option is spoken in its own language ("தமிழுக்கு 1…", "For English, 2…").
-     The caller presses a key or says the language. The session then switches language.
-  2. Service: the packs are listed in the chosen language, from each manifest's `menu`.
-     The caller presses a key or says the service ("water can", "டாக்டர்").
-  3. The call is handed to that pack's normal turn loop.
+     The caller presses a key or says the language; the session then switches language.
+  2. Service: a greeting and an open question that names what we offer ("How can I help you today?
+     We provide water can delivery and a doctor appointment."). The caller answers in their own words;
+     the ServiceRouter (core/router.py) picks the service.
+     - a service we offer -> the call goes to it, and what the caller said is its first turn
+     - something we don't offer, or unclear -> we list our services by name and ask again
+     No keypad numbers for services, so the menu is not limited to 9 services.
+  3. The chosen pack's normal turn loop takes over.
 
-Deterministic (no LLM), so it is fast and testable. Unclear input is asked again;
-after MAX_MISSES the call ends politely. A step with one option is skipped.
-
-A returning caller (same number) is not asked the language again: they are welcomed back
-in the language of their last request and can press CHANGE_LANGUAGE_KEY to pick another.
+After MAX_MISSES unclear answers the call ends politely. A returning caller (same number)
+is not asked the language again; they can ask for another language by voice.
 """
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from .languages import LANGUAGES, switch_message
 from .packs import Pack
 
 MAX_MISSES = 3
-CHANGE_LANGUAGE_KEY = "9"
 
 NUMBER_WORDS = {
     1: ["one", "onnu", "onru", "ஒன்று", "ஒண்ணு", "ஒன்னு", "एक"],
     2: ["two", "rendu", "irandu", "இரண்டு", "ரெண்டு", "दो"],
     3: ["three", "moonu", "moondru", "மூன்று", "மூணு", "तीन"],
-    4: ["four", "naalu", "நான்கு", "நாலு", "चार"],
-    5: ["five", "anju", "ஐந்து", "அஞ்சு", "पाँच"],
-    6: ["six", "aaru", "ஆறு", "छह"],
 }
 
 TEXT = {
-    "en": {"back": "Hello again!", "change": "To change the language, press 9.",
-           "intro": "Which service do you need?", "item": "For {name}, press {key}.",
-           "outro": "You can also just say it.", "again": "Sorry, I didn't catch that.",
+    "en": {"hello": "Hello!", "back": "Hello again!", "ask": "How can I help you today?",
+           "provide": "We provide {list}.", "and": " and ",
+           "none": "Sorry, we don't offer that.", "unclear": "Sorry, I didn't catch that.",
+           "offer": "We can help with {list}. Which one would you like?", "or": " or ",
            "bye": "Sorry, I could not understand. Please call again. Goodbye!"},
-    "ta": {"back": "மீண்டும் வணக்கம்!", "change": "மொழியை மாற்ற 9 அழுத்தவும்.",
-           "intro": "உங்களுக்கு எந்த சேவை வேண்டும்?", "item": "{name} – {key} அழுத்தவும்.",
-           "outro": "அல்லது சேவையின் பெயரைச் சொல்லவும்.", "again": "மன்னிக்கவும், சரியாகக் கேட்கவில்லை.",
+    "ta": {"hello": "வணக்கம்!", "back": "மீண்டும் வணக்கம்!", "ask": "இன்று நான் உங்களுக்கு எப்படி உதவலாம்?",
+           "provide": "எங்களிடம் {list} சேவைகள் உள்ளன.", "and": " மற்றும் ",
+           "none": "மன்னிக்கவும், அந்த சேவை எங்களிடம் இல்லை.", "unclear": "மன்னிக்கவும், சரியாகக் கேட்கவில்லை.",
+           "offer": "எங்களிடம் {list} சேவைகள் உள்ளன. உங்களுக்கு எது வேண்டும்?", "or": " அல்லது ",
            "bye": "மன்னிக்கவும், புரியவில்லை. தயவுசெய்து மீண்டும் அழைக்கவும். நன்றி!"},
-    "hi": {"back": "फिर से नमस्ते!", "change": "भाषा बदलने के लिए 9 दबाएँ।",
-           "intro": "आपको कौन सी सेवा चाहिए?", "item": "{name} के लिए {key} दबाएँ।",
-           "outro": "या सेवा का नाम बोलें।", "again": "माफ़ कीजिए, मैं समझ नहीं पाई।",
+    "hi": {"hello": "नमस्ते!", "back": "फिर से नमस्ते!", "ask": "आज मैं आपकी कैसे मदद कर सकती हूँ?",
+           "provide": "हम {list} की सेवाएँ देते हैं।", "and": " और ",
+           "none": "माफ़ कीजिए, यह सेवा हमारे पास नहीं है।", "unclear": "माफ़ कीजिए, मैं समझ नहीं पाई।",
+           "offer": "हम {list} में मदद कर सकते हैं। आपको कौन सी चाहिए?", "or": " या ",
            "bye": "माफ़ कीजिए, समझ नहीं आया। कृपया फिर से कॉल करें। धन्यवाद!"},
 }
+
+Route = Callable[[str], Awaitable[str]]
 
 
 def _text(locale: str) -> Dict[str, str]:
@@ -67,11 +69,11 @@ def _has(utterance: str, word: str) -> bool:
     return w in utterance           # Tamil/Hindi: no reliable word boundaries in \b
 
 
-def pick(utterance: str, options: List[List[str]]) -> Optional[int]:
-    """Index of the option the caller named, else of the number they said; None if unclear.
+def pick(utterance: str, options: List[List[str]], numbers: bool = True) -> Optional[int]:
+    """Index of the option the caller named (else, with numbers, the number they said); None if unclear.
 
-    Names win over numbers ("two cans" is water cans, not option 2). A number only counts in a
-    short answer ("rendu", "option two"), so "ஒன்றும் புரியவில்லை" (I understood nothing) is not "1".
+    Names win over numbers. A number only counts in a short answer ("rendu", "option two"),
+    so "ஒன்றும் புரியவில்லை" (I understood nothing) is not "1".
     """
     u = utterance.lower().strip(" .!?,")
     scores = [sum(_has(u, w) for w in words) for words in options]
@@ -79,9 +81,8 @@ def pick(utterance: str, options: List[List[str]]) -> Optional[int]:
     if best:
         return scores.index(best) if scores.count(best) == 1 else None
     words = u.split()
-    if len(words) <= 3:
+    if numbers and len(words) <= 3:
         for n in range(1, len(options) + 1):
-            # ASCII words by word boundary; Tamil/Hindi number words only as a whole word.
             if str(n) in words or any(_has(u, w) if w.isascii() else w in words for w in NUMBER_WORDS.get(n, [])):
                 return n - 1
     return None
@@ -91,13 +92,12 @@ def pick(utterance: str, options: List[List[str]]) -> Optional[int]:
 class Step:
     messages: List[Dict[str, Any]] = field(default_factory=list)
     pack: Optional[Pack] = None       # set when the caller has chosen a service
+    utterance: Optional[str] = None   # what they said when choosing it: the service's first turn
     end: bool = False                 # hang up after the messages
 
 
 class CallMenu:
     def __init__(self, packs: List[Pack], languages: List[str], returning_locale: Optional[str] = None) -> None:
-        if len(packs) >= int(CHANGE_LANGUAGE_KEY):
-            raise ValueError(f"the menu supports at most {int(CHANGE_LANGUAGE_KEY) - 1} services")
         self.packs, self.languages = packs, languages
         self.locale = languages[0]
         self.phase = "language" if len(languages) > 1 else "service"
@@ -112,60 +112,71 @@ class CallMenu:
         if self.phase == "language":
             return Step([say(LANGUAGES[c]["choose"].format(key=i), lang=c) for i, c in enumerate(self.languages, 1)])
         if self.returning:
-            return self._service_menu([switch_message(self.locale)], welcome_back=True)
-        return self._service_menu([])
+            return self._ask([switch_message(self.locale)], "back")
+        return self._ask([], "hello")       # no language step happened, so greet here
 
-    def _service_menu(self, before: List[Dict[str, Any]], welcome_back: bool = False) -> Step:
-        t = _text(self.locale)
+    def _ask(self, before: List[Dict[str, Any]], greeting: Optional[str] = None) -> Step:
         if len(self.packs) == 1:              # nothing to choose: go straight to the service
             return Step(before, pack=self.packs[0])
-        items = " ".join(t["item"].format(name=self._name(p), key=i) for i, p in enumerate(self.packs, 1))
-        line = f"{t['intro']} {items} {t['outro']}" if len(self.packs) > 1 else ""
-        if welcome_back:
-            line = f"{t['back']} {line} {t['change']}".replace("  ", " ")
-        return Step(before + [say(line.strip())])
+        return Step(before + [say(self.question(greeting))])
 
-    def _name(self, p: Pack) -> str:
+    def question(self, greeting: Optional[str] = None) -> str:
+        """'Hello again! How can I help you today? We provide water can delivery and a doctor appointment.'"""
+        t = _text(self.locale)
+        line = f"{t['ask']} {t['provide'].format(list=self._listed(t['and']))}"
+        return f"{t[greeting]} {line}" if greeting else line
+
+    def offer(self) -> str:
+        """'We can help with water can delivery or a doctor appointment. Which one…?'"""
+        t = _text(self.locale)
+        return t["offer"].format(list=self._listed(t["or"]))
+
+    def _listed(self, joiner: str) -> str:
+        names = [self.name(p) for p in self.packs]
+        return names[0] if len(names) == 1 else ", ".join(names[:-1]) + joiner + names[-1]
+
+    def name(self, p: Pack) -> str:
         names = p.menu.name if p.menu else {}
         return p._for_locale(names, self.locale) if names else p.title
 
     # -- what the caller did
 
     def on_digit(self, digit: str) -> Step:
-        if digit == CHANGE_LANGUAGE_KEY and self.phase == "service" and len(self.languages) > 1:
-            self.phase, self.returning, self.misses = "language", False, 0
-            return self.opening()
+        if self.phase != "language":          # services are chosen by voice, not by number
+            return self._miss("unclear")
         n = int(digit) if digit.isdigit() else 0
-        return self._choose(n - 1 if 1 <= n <= self._count() else None)
+        return self._language(n - 1 if 1 <= n <= len(self.languages) else None)
 
-    def on_speech(self, utterance: str) -> Step:
-        if self.phase == "language":
-            return self._choose(pick(utterance, [LANGUAGES[c]["words"] for c in self.languages]))
-        return self._choose(pick(utterance, [p.menu.keywords if p.menu else [p.title.lower()] for p in self.packs]))
-
-    def _count(self) -> int:
-        return len(self.languages) if self.phase == "language" else len(self.packs)
-
-    def _choose(self, index: Optional[int]) -> Step:
+    async def on_speech(self, utterance: str, route: Route) -> Step:
         if self.phase == "done":
             return Step()
-        if index is None:
-            self.misses += 1
-            t = _text(self.locale)
-            if self.misses >= MAX_MISSES:
-                self.phase = "done"
-                return Step([say(t["bye"])], end=True)
-            again = self.opening()
-            if self.phase == "language":       # still bilingual: apologise in each language's own words
-                return Step([say(_text(c)["again"], lang=c) for c in self.languages[:1]] + again.messages)
-            return Step([say(t["again"])] + again.messages)
-        self.misses = 0
         if self.phase == "language":
-            self.locale = self.languages[index]
-            self.phase = "service"
-            step = self._service_menu([switch_message(self.locale)])
-        else:
-            step = Step(pack=self.packs[index])
+            return self._language(pick(utterance, [LANGUAGES[c]["words"] for c in self.languages]))
+        label = await route(utterance)
+        if label.startswith("language:") and label.split(":", 1)[1] in self.languages:
+            self.locale, self.misses = label.split(":", 1)[1], 0
+            return Step([switch_message(self.locale), say(self.question())])
+        pack = next((p for p in self.packs if p.id == label), None)
+        if pack is None:
+            return self._miss("none" if label == "none" else "unclear")
+        self.phase = "done"
+        return Step(pack=pack, utterance=utterance)
+
+    def _language(self, index: Optional[int]) -> Step:
+        if index is None:
+            return self._miss("unclear")
+        self.locale, self.phase, self.misses = self.languages[index], "service", 0
+        step = self._ask([switch_message(self.locale)])     # the language prompt already said hello
         if step.pack:
             self.phase = "done"
         return step
+
+    def _miss(self, why: str) -> Step:
+        self.misses += 1
+        t = _text(self.locale)
+        if self.misses >= MAX_MISSES:
+            self.phase = "done"
+            return Step([say(t["bye"])], end=True)
+        if self.phase == "language":       # still bilingual: repeat the language choice
+            return Step([say(t["unclear"], lang=self.locale)] + self.opening().messages)
+        return Step([say(f"{t[why]} {self.offer()}")])

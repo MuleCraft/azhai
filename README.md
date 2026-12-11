@@ -13,10 +13,13 @@ Azhai (அழை, "to call") lets a local grocery, clinic or service shop run it
 - **Doctor pack (slot booking):** the agent offers real free times (opening hours minus bookings), and Postgres
   reserves each time atomically, so two callers can never get the same appointment. No symptoms are collected.
 - **US-6 + menu:** with several packs (`AZHAI_PACK=water_can,doctor`), one number asks for the language (each
-  option spoken in its own language), then the service, by keypad or voice, and hands the call to that pack.
+  option spoken in its own language; keypad or voice), then asks openly "What service do you need?". The caller
+  answers in their own words and the router (`core/router.py`, the LLM with a keyword fallback) picks the service;
+  what they said becomes that service's first turn. For something we don't offer, the agent lists our services
+  by name. Services are never numbered, so there is no limit of 9.
 - **Returning callers:** a caller from the same number is greeted by name, and details marked `remember: true`
   (name, address, patient) are offered back for a quick yes instead of being asked again. Quantities, dates and
-  times are always asked fresh. With the menu, they skip the language question (press 9 to change it).
+  times are always asked fresh. With the menu, they skip the language question (and can ask for another language by voice).
 - Next: US-7 (silence, off-topic), then the grocery, puncture and car service packs.
 
 ## Run it locally
@@ -57,10 +60,11 @@ Each confirmed order becomes a row in the `water_can` tab. The app refuses to st
 
 ```bash
 # .env: AZHAI_PACK=water_can,doctor  AZHAI_MENU_LANGUAGES=ta-IN,en-IN
-python scripts/simulate.py           # /press 1 for Tamil, then say "தண்ணீர் கேன்" or /press 2
+python scripts/simulate.py           # /press 1 for Tamil, then say what you need: "2 தண்ணீர் கேன் வேணும்"
 ```
 
-Each pack's menu name and the words callers may say are in its manifest under `menu`. Packs keep
+Each pack's menu name, a one-line description for the router and the words callers may say
+are in its manifest under `menu`. Packs keep
 their own storage binding (water_can on Sheets, doctor on Postgres).
 
 ### Returning callers

@@ -12,16 +12,19 @@ from typing import Dict, List
 
 LANGUAGES: Dict[str, Dict] = {
     "ta-IN": {
+        "name": "Tamil",
         "tts": "Google", "stt": "Google", "model": "long",
         "words": ["tamil", "thamizh", "tamizh", "thamil", "தமிழ்"],
         "choose": "வணக்கம்! தமிழில் பேச {key} அழுத்தவும், அல்லது 'தமிழ்' என்று சொல்லவும்.",
     },
     "en-IN": {
+        "name": "English",
         "tts": "Google", "stt": "Google", "model": "long",
         "words": ["english", "inglish", "ingleesh", "இங்கிலீஷ்", "ஆங்கிலம்", "अंग्रेज़ी", "इंग्लिश"],
         "choose": "Welcome! For English, press {key}, or say English.",
     },
     "hi-IN": {
+        "name": "Hindi",
         "tts": "Google", "stt": "Google", "model": "long",
         "words": ["hindi", "हिंदी", "हिन्दी", "ஹிந்தி"],
         "choose": "हिंदी के लिए {key} दबाएँ, या हिंदी बोलें।",

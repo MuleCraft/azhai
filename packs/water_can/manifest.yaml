@@ -18,6 +18,7 @@ greeting_returning:
 menu:
   name: { en-IN: "water can delivery", ta-IN: "தண்ணீர் கேன்", hi-IN: "पानी का कैन" }
   keywords: [water, cans, water can, thanni, தண்ணீர், கேன், தண்ணி, पानी]
+  description: "home delivery of 20 litre drinking water cans"
 
 # US-3: the agent collects these through the collect_slots tool; types and limits are checked by the engine.
 slots:

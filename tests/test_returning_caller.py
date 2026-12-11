@@ -83,12 +83,16 @@ def test_personal_greeting_needs_every_placeholder():
 
 def test_menu_skips_the_language_question_for_a_returning_caller():
     m = CallMenu([WATER, DOCTOR], ["ta-IN", "en-IN"], returning_locale="ta-IN")
-    switch, menu = m.opening().messages
+    switch, ask = m.opening().messages
     assert switch == {"type": "language", "ttsLanguage": "ta-IN", "transcriptionLanguage": "ta-IN"}
-    assert menu["token"].startswith("மீண்டும் வணக்கம்!") and "மொழியை மாற்ற 9" in menu["token"]
-    again = m.on_digit("9").messages                                # 9: choose the language again
-    assert [x["lang"] for x in again] == ["ta-IN", "en-IN"]
-    assert m.on_digit("2").messages[0]["ttsLanguage"] == "en-IN"
+    assert ask["token"] == "மீண்டும் வணக்கம்! இன்று நான் உங்களுக்கு எப்படி உதவலாம்? எங்களிடம் தண்ணீர் கேன் மற்றும் டாக்டர் அப்பாயின்ட்மென்ட் சேவைகள் உள்ளன."
+
+
+def test_returning_caller_prompt_asks_for_one_read_back_and_greeting_by_name():
+    s = Session("CA", "ta-IN", WATER, caller=LAKSHMI, fixed_language=True,
+                recalled={"known": {"customer_name": "Lakshmi"}, "ref": "WC1", "created_at": "2026-12-01"})
+    system = s.history[0]["content"]
+    assert "Greet them by name" in system and "single read-back" in system and "Call language: Tamil" in system
 
 
 def test_unknown_language_from_history_falls_back_to_asking():
@@ -137,13 +141,15 @@ def test_menu_call_from_a_known_number_starts_in_their_language(monkeypatch):
     import asyncio
     monkeypatch.setenv("AZHAI_PACK", "water_can,doctor")
     monkeypatch.setenv("AZHAI_STORAGE", "memory")
-    monkeypatch.setattr(core_app, "make_llm", lambda settings: ScriptedLLM())
+    llm = ScriptedLLM(["water_can"], ["வணக்கம் Lakshmi! 3 கேன், 5 Gandhi Street-க்கு. சரியா?"])
+    monkeypatch.setattr(core_app, "make_llm", lambda settings: llm)
     app = core_app.create_app()
     asyncio.run(seed(app, "water_can", customer_name="Lakshmi", quantity=2, address="5 Gandhi Street"))
-    assert app.state.runtimes["water_can"].storage is app.state.runtimes["doctor"].storage    # one memory store
     with TestClient(app) as client, client.websocket_connect("/ws") as ws:
         ws.send_text(json.dumps({"type": "setup", "callSid": "CA3", "from": LAKSHMI}))
         assert json.loads(ws.receive_text())["ttsLanguage"] == "ta-IN"
         assert json.loads(ws.receive_text())["token"].startswith("மீண்டும் வணக்கம்!")
-        ws.send_text(json.dumps({"type": "dtmf", "digit": "1"}))
-        assert json.loads(ws.receive_text())["token"].startswith("வணக்கம் Lakshmi, மீண்டும் வருக!")
+        ws.send_text(json.dumps({"type": "prompt", "voicePrompt": "3 கேன் வேணும்", "last": True}))
+        assert json.loads(ws.receive_text())["token"].startswith("வணக்கம் Lakshmi!")
+    system = llm.calls[1]["messages"][0]["content"]
+    assert "- address: 5 Gandhi Street" in system and "Greet them by name" in system

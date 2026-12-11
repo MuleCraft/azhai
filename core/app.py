@@ -20,6 +20,7 @@ from .config import Settings, get_settings
 from .languages import supported, twiml_language_elements
 from .llm import make_llm
 from .menu import CallMenu, Step
+from .router import ServiceRouter
 from .outbox import FulfillmentWorker, Outbox
 from .packs import Pack, load_pack
 from .tools import ToolRuntime
@@ -59,6 +60,11 @@ def make_fulfillment(settings: Settings, pack: Pack) -> Dict[str, Any]:
     return {name: available[name]() for name in pack.fulfillment}
 
 
+def _text_ask(menu: CallMenu) -> str:
+    """The menu question the caller just answered, for the chosen service's history."""
+    return menu.question("back" if menu.returning else None)
+
+
 def pack_ids(settings: Settings) -> List[str]:
     return [p.strip() for p in settings.pack.split(",") if p.strip()]
 
@@ -92,6 +98,7 @@ def create_app() -> FastAPI:
     storages: Dict[str, Any] = {}
     runtimes = {p.id: PackRuntime(settings, p, storages) for p in packs}
     first = runtimes[packs[0].id]
+    router = ServiceRouter(llm, packs, languages) if menu_mode else None
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -163,6 +170,12 @@ def create_app() -> FastAPI:
         async def send(msg: dict) -> None:
             await websocket.send_text(json.dumps(msg, ensure_ascii=False))
 
+        async def start_turn(utterance: str) -> None:
+            nonlocal turn
+            if turn and not turn.done():
+                turn.cancel()
+            turn = asyncio.create_task(run_turn(session, utterance, llm, send, runtime.tools))
+
         async def apply(step: Step) -> None:
             """Speak the menu step; on a chosen service, hand the call to that pack."""
             nonlocal session, runtime
@@ -171,11 +184,16 @@ def create_app() -> FastAPI:
             if step.pack:
                 runtime = runtimes[step.pack.id]
                 recalled = await runtime.tools.recall(call["from"])
-                session = Session(call["sid"], menu.locale, step.pack, caller=call["from"], recalled=recalled)
-                greeting = step.pack.greeting_for(menu.locale, recalled.get("known"))
-                session.history.append({"role": "assistant", "content": greeting})
-                await send({"type": "text", "token": greeting, "last": True})
+                session = Session(call["sid"], menu.locale, step.pack, caller=call["from"], recalled=recalled,
+                                  fixed_language=True)
                 log.info("call sid=%s routed to %s (%s)", call["sid"], step.pack.id, menu.locale)
+                if step.utterance:       # what the caller said to choose the service is its first turn
+                    session.history.append({"role": "assistant", "content": _text_ask(menu)})
+                    await start_turn(step.utterance)
+                else:
+                    greeting = step.pack.greeting_for(menu.locale, recalled.get("known"))
+                    session.history.append({"role": "assistant", "content": greeting})
+                    await send({"type": "text", "token": greeting, "last": True})
             if step.end:
                 await asyncio.sleep(speak_seconds(" ".join(m.get("token", "") for m in step.messages)))
                 await send({"type": "end", "handoffData": json.dumps({"reason": "menu_not_understood"})})
@@ -201,11 +219,9 @@ def create_app() -> FastAPI:
                 elif kind == "dtmf" and menu and session is None:
                     await apply(menu.on_digit(str(msg.get("digit", ""))))
                 elif kind == "prompt" and menu and session is None:
-                    await apply(menu.on_speech(msg.get("voicePrompt", "")))
+                    await apply(await menu.on_speech(msg.get("voicePrompt", ""), router.route))
                 elif kind == "prompt" and session:
-                    if turn and not turn.done():
-                        turn.cancel()
-                    turn = asyncio.create_task(run_turn(session, msg.get("voicePrompt", ""), llm, send, runtime.tools))
+                    await start_turn(msg.get("voicePrompt", ""))
                 elif kind == "interrupt" and session:
                     if turn and not turn.done():
                         turn.cancel()
