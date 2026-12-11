@@ -42,6 +42,10 @@ class Settings:
     twilio_phone_number: str = field(default_factory=lambda: os.getenv("TWILIO_PHONE_NUMBER", ""))
     sms_enabled: bool = field(default_factory=lambda: os.getenv("SMS_ENABLED") == "1")
 
+    # Save names and addresses in English (Latin letters) whatever language the caller speaks,
+    # so the shop can read every order. 0 keeps the caller's own script.
+    store_english: bool = field(default_factory=lambda: os.getenv("AZHAI_STORE_ENGLISH", "1") != "0")
+
 
 def get_settings() -> Settings:
     return Settings()

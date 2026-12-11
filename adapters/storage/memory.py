@@ -30,10 +30,12 @@ class MemoryStorage:
     async def get(self, request_id: str) -> Optional[Dict[str, Any]]:
         return self.rows.get(request_id)
 
-    async def update_status(self, request_id: str, status: str, external_ref: Optional[str] = None) -> None:
+    async def update_status(self, request_id: str, status: Optional[str], external_ref: Optional[str] = None) -> None:
         row = self.rows.get(request_id)
         if row:
-            row["status"], row["updated_at"] = status, _now()
+            row["updated_at"] = _now()
+            if status is not None:
+                row["status"] = status
             if external_ref:
                 row["external_ref"] = external_ref
 

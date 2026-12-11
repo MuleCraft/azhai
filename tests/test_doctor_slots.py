@@ -176,18 +176,20 @@ async def test_postgres_race_exactly_one_booking(pg):
 @needs_pg
 async def test_postgres_record_round_trip(pg):
     rt, s = runtime(pg), caller()
-    ref = (await book(rt, s, "2026-12-12", "10:30", name="லட்சுமி"))["reference"]
+    ref = (await book(rt, s, "2026-12-12", "10:30", name="Lakshmi"))["reference"]
     [row] = await pg.query({"tenant_id": "clinic1", "service_type": "doctor", "ref": ref.lower()})
-    assert row["payload"] == {"patient_name": "லட்சுமி", "appointment_date": "2026-12-12", "appointment_time": "10:30"}
-    assert row["slot_key"] == "2026-12-12T10:30" and row["status"] == "captured"
+    assert row["payload"] == {"patient_name": "Lakshmi", "appointment_date": "2026-12-12", "appointment_time": "10:30"}
+    assert row["slot_key"] == "2026-12-12T10:30" and row["status"] == "Booked"
     await pg.create(row | {"payload": row["payload"]})                         # same request_id: no duplicate
-    await pg.update_status(row["request_id"], "fulfilled", "SM1")
+    await pg.update_status(row["request_id"], None, "SM1")                   # SMS sent: status untouched
     got = await pg.get(row["request_id"])
-    assert got["status"] == "fulfilled" and got["external_ref"] == "SM1" and got["updated_at"]
+    assert got["status"] == "Booked" and got["external_ref"] == "SM1" and got["updated_at"]
+    await pg.update_status(row["request_id"], "Completed")
+    assert (await pg.get(row["request_id"]))["status"] == "Completed"
     free = await rt.run("find_free_slots", {"date": "2026-12-12"}, caller(2))
     assert "10:30" not in free["free_times"]
     status = await rt.run("check_request_status", {"reference": ref}, s)
-    assert status["ok"] and json.dumps(status, ensure_ascii=False).count("லட்சுமி") == 1
+    assert status["ok"] and json.dumps(status, ensure_ascii=False).count("Lakshmi") == 1
 
 
 async def test_missing_database_url_fails_at_startup():

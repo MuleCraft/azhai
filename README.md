@@ -55,6 +55,9 @@ On Windows, activate the virtual environment with `.venv\Scripts\activate`.
 3. Set `GOOGLE_SHEET_ID` (from the Sheet URL) and `GOOGLE_SERVICE_ACCOUNT_JSON` (path to the key). Leave `AZHAI_STORAGE` empty.
 
 Each confirmed order becomes a row in the `water_can` tab. The app refuses to start if these settings are missing.
+New orders are **In progress**; the `status` column is a dropdown (In progress / Completed) for the shop's
+staff, and the app never changes it after the order is saved. The SMS result goes to `external_ref`.
+Each pack lists its statuses in its manifest (`statuses`, the first is for new requests).
 
 ### One number, several services
 

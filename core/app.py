@@ -80,7 +80,8 @@ class PackRuntime:
         if pack.shape == "slot" and not self.storage.supports_atomic_reserve:
             raise RuntimeError(f"pack {pack.id} needs atomic reserve; '{self.storage.name}' storage cannot provide it")
         self.outbox = Outbox()
-        self.tools = ToolRuntime(pack, self.storage, self.outbox, settings.tenant_id)
+        self.tools = ToolRuntime(pack, self.storage, self.outbox, settings.tenant_id,
+                                 store_english=settings.store_english)
         self.worker = FulfillmentWorker(self.outbox, make_fulfillment(settings, pack), self.storage)
 
 
@@ -107,6 +108,12 @@ def create_app() -> FastAPI:
             if start:
                 await start()
         for rt in runtimes.values():
+            choose = getattr(rt.storage, "configure_choices", None)
+            if choose:          # e.g. the status dropdown in the shop's Sheet
+                try:
+                    await choose(rt.pack.service_type, "status", rt.pack.statuses)
+                except Exception:
+                    log.warning("could not set the status dropdown for %s", rt.pack.id, exc_info=True)
             rt.worker.start()
         log.info("azhai ready: packs=%s menu=%s storage=%s", [p.id for p in packs], languages or "off",
                  {p.id: runtimes[p.id].storage.name for p in packs})

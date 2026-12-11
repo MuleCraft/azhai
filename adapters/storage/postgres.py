@@ -95,9 +95,10 @@ class PostgresStorage:
         r = await self.pool.fetchrow("SELECT * FROM requests WHERE request_id = $1::uuid", request_id)
         return _row(r) if r else None
 
-    async def update_status(self, request_id: str, status: str, external_ref: Optional[str] = None) -> None:
+    async def update_status(self, request_id: str, status: Optional[str], external_ref: Optional[str] = None) -> None:
         await self.pool.execute(
-            "UPDATE requests SET status = $2, updated_at = now(), external_ref = COALESCE($3, external_ref) "
+            "UPDATE requests SET status = COALESCE($2, status), updated_at = now(), "
+            "external_ref = COALESCE($3, external_ref) "
             "WHERE request_id = $1::uuid", request_id, status, external_ref)
 
     async def query(self, spec: Dict[str, Any]) -> List[Dict[str, Any]]:

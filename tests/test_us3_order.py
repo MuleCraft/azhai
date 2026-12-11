@@ -67,7 +67,7 @@ def test_full_order_call(monkeypatch):
         assert "reference" in reply(ws)[0]
         [row] = app.state.storage.rows.values()
         assert row["payload"] == {"customer_name": "Lakshmi", "quantity": 2, "address": "5 Gandhi Street, near the bus stand"}
-        assert row["caller"] == "+919800000001" and row["status"] == "captured" and row["ref"].startswith("WC")
+        assert row["caller"] == "+919800000001" and row["status"] == "In progress" and row["ref"].startswith("WC")
         result = json.loads(llm.calls[4]["messages"][-1]["content"])
         assert result["reference"] == row["ref"] and result["reference_spoken"] == " ".join(row["ref"])
 
@@ -175,3 +175,25 @@ async def test_caller_can_still_stop_mid_order(runtime):
     await runtime.run("collect_slots", {"quantity": 2}, s)
     s.reply_text = "No problem, goodbye!"
     assert (await runtime.run("end_call", {"reason": "caller_done"}, s))["ok"] and s.ending
+
+
+async def test_names_and_addresses_are_stored_in_english(runtime):
+    s = session()
+    r = await runtime.run("collect_slots", {"customer_name": "கவிதா", "quantity": 2,
+                                            "address": "7, அண்ணா நகர், பார்க் எதிரில்"}, s)
+    assert not r["ok"] and len(r["problems"]) == 2 and "English letters" in r["problems"][0]
+    assert s.slots == {"quantity": 2}
+    r = await runtime.run("collect_slots", {"customer_name": "Kavitha", "address": "7 Anna Nagar, opposite the park"}, s)
+    assert r["ok"] and s.slots["customer_name"] == "Kavitha"
+    assert "English letters" in next(t for t in runtime.definitions() if t["name"] == "collect_slots")["description"]
+
+
+async def test_hindi_is_refused_too_and_the_setting_can_be_turned_off():
+    from adapters.storage.memory import MemoryStorage
+    from core.outbox import Outbox
+    from core.packs import load_pack
+    s = session()
+    on = ToolRuntime(load_pack("water_can"), MemoryStorage(), Outbox(), "t1")
+    assert not (await on.run("collect_slots", {"customer_name": "रवि"}, s))["ok"]
+    off = ToolRuntime(load_pack("water_can"), MemoryStorage(), Outbox(), "t1", store_english=False)
+    assert (await off.run("collect_slots", {"customer_name": "கவிதா"}, s))["ok"]

@@ -22,6 +22,12 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
 from .packs import Pack, parse_date
 
+# Indian scripts (Devanagari … Sinhala, incl. Tamil U+0B80–U+0BFF): not stored when store_english is on.
+NATIVE_SCRIPT = re.compile(r"[\u0900-\u0DFF]")
+ENGLISH_ONLY = ("save {key} in English letters, not the caller's script: transliterate names and place names "
+                "(கவிதா -> Kavitha, அண்ணா நகர் -> Anna Nagar) and translate other words "
+                "(பார்க் எதிரில் -> opposite the park). Keep talking to the caller in their own language.")
+
 if TYPE_CHECKING:
     from .turn_loop import Session
 
@@ -34,8 +40,9 @@ def _obj(props: Dict[str, Any], required: List[str]) -> Dict[str, Any]:
 
 class ToolRuntime:
     def __init__(self, pack: Pack, storage: Any, outbox: Any, tenant_id: str,
-                 clock: Optional[Callable[[], datetime]] = None) -> None:
+                 clock: Optional[Callable[[], datetime]] = None, store_english: bool = True) -> None:
         self.pack, self.storage, self.outbox, self.tenant_id = pack, storage, outbox, tenant_id
+        self.store_english = store_english
         self.sched = pack.schedule if pack.shape == "slot" else None
         self.clock = clock or (self.sched.now if self.sched else (lambda: datetime.now(timezone.utc)))
 
@@ -47,7 +54,9 @@ class ToolRuntime:
              "parameters": _obj({"date": {"type": "string", "description": "YYYY-MM-DD"}}, ["date"])}]
         return slot_tools + [
             {"name": "collect_slots",
-             "description": f"Save the details the caller just gave for the {p.title.lower()}. Include only details you heard.",
+             "description": f"Save the details the caller just gave for the {p.title.lower()}. Include only details "
+                            "you heard." + (" Write every value in English letters: transliterate names and places, "
+                                            "translate other words." if self.store_english else ""),
              "parameters": _obj({s.name: s.json_schema() for s in p.slots}, [])},
             {"name": "create_request",
              "description": f"Place the {p.title.lower()} once every required detail is saved AND the caller clearly said yes to your read-back.",
@@ -75,7 +84,7 @@ class ToolRuntime:
         except Exception:
             log.warning("recall failed for %s; continuing as a new caller", self.pack.service_type, exc_info=True)
             return {}
-        rows = [r for r in rows if r.get("caller") == caller and r.get("status") not in ("cancelled", "failed")]
+        rows = [r for r in rows if r.get("caller") == caller and str(r.get("status") or "").lower() != "cancelled"]
         if not rows:
             return {}
         last = rows[0]
@@ -104,6 +113,8 @@ class ToolRuntime:
             if not slot.required and (raw is None or str(raw).strip() == ""):
                 continue
             value, problem = slot.validate_value(raw)
+            if not problem and self.store_english and isinstance(value, str) and NATIVE_SCRIPT.search(value):
+                problem = ENGLISH_ONLY.format(key=key)
             if problem:
                 problems.append(problem)
                 s.slots.pop(key, None)
@@ -125,7 +136,8 @@ class ToolRuntime:
     async def _taken(self, d: date) -> List[str]:
         rows = await self.storage.query({"tenant_id": self.tenant_id, "service_type": self.pack.service_type,
                                          "slot_key_prefix": d.isoformat() + "T", "limit": 1000})
-        return [r["slot_key"][11:] for r in rows if r.get("slot_key") and r.get("status") != "cancelled"]
+        return [r["slot_key"][11:] for r in rows
+                if r.get("slot_key") and str(r.get("status") or "").lower() != "cancelled"]
 
     async def _nearest_free(self, d: date, t: str, n: int = 3) -> List[str]:
         free = self.sched.free_times(d, await self._taken(d), self.clock())
@@ -201,7 +213,7 @@ class ToolRuntime:
             ref = self.pack.new_ref()
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         rec = {"request_id": str(uuid.uuid4()), "ref": ref, "tenant_id": self.tenant_id,
-               "service_type": self.pack.service_type, "status": "captured", "caller": s.caller,
+               "service_type": self.pack.service_type, "status": self.pack.statuses[0], "caller": s.caller,
                "payload": dict(s.slots), "locale": s.locale, "created_at": now, "updated_at": None}
         if slot_key:
             rec["slot_key"] = slot_key

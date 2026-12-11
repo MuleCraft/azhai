@@ -59,7 +59,7 @@ async def _store_with_order():
     return store
 
 
-async def test_failed_sms_is_retried_then_marked_fulfilled():
+async def test_failed_sms_is_retried_and_the_status_is_left_to_the_shop():
     store, outbox = await _store_with_order(), Outbox()
     sms = Flaky("notify", [FulfillmentResult(ok=False, error="503"), FulfillmentResult(ok=True, external_ref="SM9")])
     worker = FulfillmentWorker(outbox, {"notify": sms}, store)
@@ -68,7 +68,7 @@ async def test_failed_sms_is_retried_then_marked_fulfilled():
     assert sms.calls == 1 and len(outbox.items) == 1 and outbox.items[0]["due"] > 0
     await worker.run_once(now=outbox.items[0]["due"] + 1)
     assert sms.calls == 2 and outbox.items == []
-    assert store.rows["r-1"]["status"] == "fulfilled" and store.rows["r-1"]["external_ref"] == "SM9"
+    assert store.rows["r-1"]["status"] == "captured" and store.rows["r-1"]["external_ref"] == "SM9"
 
 
 async def test_a_retry_never_resends_an_sms_that_already_went_out():
@@ -87,4 +87,15 @@ async def test_permanent_failure_goes_to_dead_letter():
     worker = FulfillmentWorker(outbox, {"notify": Flaky("notify", [FulfillmentResult(ok=False, error="400", retryable=False)])}, store)
     await outbox.enqueue(req())
     await worker.run_once()
-    assert len(outbox.dead) == 1 and outbox.items == [] and store.rows["r-1"]["status"] == "failed"
+    assert len(outbox.dead) == 1 and outbox.items == []
+    assert store.rows["r-1"]["status"] == "captured" and store.rows["r-1"]["external_ref"].startswith("failed: notify")
+
+
+async def test_the_sms_step_never_overwrites_a_status_set_by_staff():
+    store, outbox = await _store_with_order(), Outbox()
+    store.rows["r-1"]["status"] = "Completed"                  # staff marked it before the SMS went out
+    worker = FulfillmentWorker(outbox, {"notify": Flaky("notify", [FulfillmentResult(ok=True, external_ref="SM1")])},
+                               store)
+    await outbox.enqueue(req())
+    await worker.run_once()
+    assert store.rows["r-1"]["status"] == "Completed" and store.rows["r-1"]["external_ref"] == "SM1"

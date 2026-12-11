@@ -93,13 +93,14 @@ class FulfillmentWorker:
                 errors.append(f"{name}: {res.error}")
                 permanent = permanent or not res.retryable
         if not errors:
-            await self.storage.update_status(req["request_id"], "fulfilled", ext_ref)
-            log.info("fulfilled %s", req.get("ref"))
+            # status stays as it is: after capture it belongs to the shop's staff (e.g. In progress -> Completed)
+            await self.storage.update_status(req["request_id"], None, ext_ref or "sent")
+            log.info("notified %s", req.get("ref"))
             return
         item["attempts"] += 1
         if permanent or item["attempts"] >= MAX_ATTEMPTS:
             self.outbox.dead.append({**item, "error": "; ".join(errors)})
-            await self.storage.update_status(req["request_id"], "failed")
+            await self.storage.update_status(req["request_id"], None, f"failed: {'; '.join(errors)}"[:200])
             log.error("dead-letter %s: %s", req.get("ref"), "; ".join(errors))
         else:
             item["due"] = time.monotonic() + backoff(item["attempts"] - 1)

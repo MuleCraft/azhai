@@ -14,6 +14,9 @@ greeting_returning:
   ta-IN: "வணக்கம் {{customer_name}}, மீண்டும் வருக! மீண்டும் தண்ணீர் கேன் வேண்டுமா?"
   hi-IN: "नमस्ते {{customer_name}}, फिर से स्वागत है! क्या फिर से पानी के कैन चाहिए?"
 
+# New orders are "In progress"; the shop's staff set "Completed" (a dropdown in the Sheet).
+statuses: ["In progress", "Completed"]
+
 # How the call menu names this service (when one number serves several packs).
 menu:
   name: { en-IN: "water can delivery", ta-IN: "தண்ணீர் கேன்", hi-IN: "पानी का कैन" }

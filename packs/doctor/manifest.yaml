@@ -26,6 +26,8 @@ slots:
 
 # Slot booking: needs atomic reserve, so Postgres (the app refuses to start on Sheets).
 shape: slot
+# New bookings are "Booked"; clinic staff change it. "Cancelled" frees nothing yet (no re-booking of a slot).
+statuses: ["Booked", "Completed", "Cancelled"]
 ref_prefix: DR
 storage: postgres
 fulfillment: [notify]

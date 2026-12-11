@@ -80,6 +80,15 @@ class SheetTable:
                 self.tab(name).update_cell(r, self.headers[name].index(k) + 1, str(v))
         return True
 
+    def set_choices(self, name: str, column: str, values: List[str]) -> None:
+        """A dropdown on a column (e.g. status: In progress / Completed) for the shop's staff."""
+        ws = self.tab(name)
+        idx = self.headers[name].index(column)
+        self.ss.batch_update({"requests": [{"setDataValidation": {
+            "range": {"sheetId": ws.id, "startRowIndex": 1, "startColumnIndex": idx, "endColumnIndex": idx + 1},
+            "rule": {"condition": {"type": "ONE_OF_LIST", "values": [{"userEnteredValue": v} for v in values]},
+                     "strict": True, "showCustomUi": True}}}]})
+
     def records(self, name: str) -> List[Dict[str, Any]]:
         # numericise_ignore keeps "+91..." phone numbers and refs as text
         return self.tab(name).get_all_records(numericise_ignore=["all"])
@@ -123,7 +132,7 @@ class SheetsStorage:
                 return self._row_to_record(tab, row)
         return None
 
-    async def update_status(self, request_id: str, status: str, external_ref: Optional[str] = None) -> None:
+    async def update_status(self, request_id: str, status: Optional[str], external_ref: Optional[str] = None) -> None:
         tab = self._tab_of.get(request_id)
         if tab:
             now = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -146,6 +155,9 @@ class SheetsStorage:
             out.append(rec)
         out.sort(key=lambda r: r.get("created_at") or "", reverse=True)
         return out[: spec.get("limit", 50)]
+
+    async def configure_choices(self, service_type: str, column: str, values: List[str]) -> None:
+        await self._run(self.table.set_choices, service_type, column, values)
 
     async def reserve(self, slot_key: str) -> bool:
         raise NotImplementedError("Sheets cannot reserve slots atomically; bind slot packs to Postgres")

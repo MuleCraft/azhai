@@ -167,6 +167,9 @@ class Pack(BaseModel):
     confirmation_sms: Dict[str, str] = {}   # per locale; {{slot}} and {{ref}} placeholders
     storage: str = "sheets"            # adapter binding
     fulfillment: List[str] = []        # adapter fan-out (runs off the call path, via the outbox)
+    # Status choices; the first is what a new request gets. The app never changes it after that:
+    # the shop's staff do (a dropdown in the Sheet).
+    statuses: List[str] = ["In progress", "Completed"]
     schedule: Optional[Schedule] = None    # slot packs only
     menu: Optional[PackMenu] = None        # name + keywords in the call menu
     system_prompt: str = ""
@@ -221,6 +224,8 @@ def load_pack(pack_id: str) -> Pack:
         problems.append("shape must be 'order' or 'slot'")
     if pack.shape == "slot":
         problems += _schedule_problems(pack)
+    if not pack.statuses or len(set(s.lower() for s in pack.statuses)) != len(pack.statuses):
+        problems.append("statuses must be a non-empty list without repeats")
     if problems:
         raise PackError(f"pack {pack_id}: " + "; ".join(problems))
     return pack

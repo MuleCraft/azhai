@@ -27,7 +27,7 @@ class ScriptedLLM:
 
 class FakeWorksheet:
     def __init__(self, title: str):
-        self.title, self.rows = title, []
+        self.title, self.rows, self.id = title, [], abs(hash(title)) % 1000
 
     def row_values(self, n):
         return list(self.rows[n - 1]) if len(self.rows) >= n else []
@@ -59,6 +59,10 @@ class FakeSpreadsheet:
     def __init__(self):
         self.sheets: Dict[str, FakeWorksheet] = {}
         self.writes = 0
+        self.batch_requests: List[Dict[str, Any]] = []
+
+    def batch_update(self, body):
+        self.batch_requests.append(body)
 
     def worksheet(self, title):
         if title not in self.sheets:

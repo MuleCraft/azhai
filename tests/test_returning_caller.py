@@ -47,14 +47,14 @@ async def test_hidden_or_odd_numbers_are_treated_as_new(caller):
     assert await rt.recall(caller) == {}
 
 
-async def test_other_numbers_other_tenants_and_failed_orders_are_not_recalled():
+async def test_other_numbers_other_tenants_and_cancelled_orders_are_not_recalled():
     store = MemoryStorage()
     rt = ToolRuntime(WATER, store, Outbox(), "t1")
     await order(rt, LAKSHMI, customer_name="Lakshmi", quantity=2, address="5 Gandhi Street")
     assert await rt.recall("+919999999999") == {}
     assert await ToolRuntime(WATER, store, Outbox(), "other-shop").recall(LAKSHMI) == {}
     for row in store.rows.values():
-        row["status"] = "failed"
+        row["status"] = "Cancelled"
     assert await rt.recall(LAKSHMI) == {}
 
 

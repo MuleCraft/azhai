@@ -77,3 +77,26 @@ async def test_missing_google_settings_fail_at_startup_with_a_clear_message():
     store = SheetsStorage("", "")
     with pytest.raises(RuntimeError, match="GOOGLE_SHEET_ID"):
         await store.start()
+
+
+async def test_status_column_gets_a_dropdown_for_the_shop(sheets):
+    store, ss = sheets
+    await store.configure_choices("water_can", "status", ["In progress", "Completed"])
+    rule = ss.batch_requests[0]["requests"][0]["setDataValidation"]
+    assert rule["range"]["startColumnIndex"] == 4 and rule["range"]["startRowIndex"] == 1    # column E, below header
+    assert [v["userEnteredValue"] for v in rule["rule"]["condition"]["values"]] == ["In progress", "Completed"]
+    assert rule["rule"]["strict"] and ss.sheets["water_can"].rows[0][4] == "status"
+
+
+async def test_new_orders_are_in_progress_and_status_none_keeps_it(sheets):
+    store, ss = sheets
+    await store.create(record() | {"status": "In progress"})
+    await store.update_status("r-1", None, "SM5")
+    row = dict(zip(ss.sheets["water_can"].rows[0], ss.sheets["water_can"].rows[1]))
+    assert row["status"] == "In progress" and row["external_ref"] == "SM5"
+
+
+def test_each_pack_declares_its_statuses():
+    from core.packs import load_pack
+    assert load_pack("water_can").statuses == ["In progress", "Completed"]
+    assert load_pack("doctor").statuses[0] == "Booked"
