@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 import json
 import logging
 from dataclasses import dataclass, field
@@ -87,6 +88,12 @@ class Session:
                                + (f" [one of: {', '.join(s.values)}]" if s.values else "") for s in self.pack.slots)
         prompt = self.pack.system_prompt + "\n" + ENGINE_RULES + slot_lines
         sc = self.pack.schedule if self.pack.shape == "slot" else None
+        if not sc and any(sl.type == "date" for sl in self.pack.slots):    # e.g. a grocery delivery date
+            from zoneinfo import ZoneInfo
+            from .packs import DEFAULT_TIMEZONE
+            now = datetime.now(ZoneInfo(DEFAULT_TIMEZONE))
+            prompt += (f"Today is {now:%A, %d %B %Y}; the time now is {now:%H:%M}. "
+                       "Tools take dates as YYYY-MM-DD.\n")
         if sc:
             now = sc.now()
             prompt += SLOT_RULES + (f"Today is {now:%A, %d %B %Y}; the time now is {now:%H:%M}.\n"

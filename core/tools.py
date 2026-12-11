@@ -156,13 +156,24 @@ class ToolRuntime:
         if t is None:
             return {}
         problem = self.sched.check(d, t, self.clock())
-        if problem is None and t in await self._taken(d):
+        if problem is None and self.sched.is_full(t, await self._taken(d)):
             problem = f"{t} on {d.isoformat()} is already booked"
         if problem:
             s.slots.pop(self.sched.time_slot, None)
             problems.append(problem)
             return {"nearest_free_times": await self._nearest_free(d, t)}
         return {}
+
+    async def _reserve(self, slot_key: str) -> bool:
+        """Take one of the slot's places atomically. Capacity 1 keeps the plain key (doctor);
+        capacity N tries places #1..#N, so the store's primary key still forbids overbooking."""
+        base = f"{self.tenant_id}:{self.pack.service_type}:{slot_key}"
+        if self.sched.capacity == 1:
+            return await self.storage.reserve(base)
+        for place in range(1, self.sched.capacity + 1):
+            if await self.storage.reserve(f"{base}#{place}"):
+                return True
+        return False
 
     async def _t_find_free_slots(self, args: Dict[str, Any], s: "Session") -> Dict[str, Any]:
         d = parse_date(args.get("date"))
@@ -201,7 +212,7 @@ class ToolRuntime:
             d, t = self._slot(s)
             slot_key = f"{d.isoformat()}T{t}"
             if slot_key not in s.reserved:        # a retry on this call must not lose its own reservation
-                if not await self.storage.reserve(f"{self.tenant_id}:{self.pack.service_type}:{slot_key}"):
+                if not await self._reserve(slot_key):
                     s.slots.pop(self.sched.time_slot, None)
                     return {"ok": False, "error": "nothing was saved: that time was just booked by another caller",
                             "nearest_free_times": await self._nearest_free(d, t)}

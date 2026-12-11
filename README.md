@@ -24,7 +24,10 @@ Azhai (அழை, "to call") lets a local grocery, clinic or service shop run it
   reprompts a polite goodbye (`AZHAI_SILENCE_SECONDS`, `AZHAI_SILENCE_REPROMPTS`); empty speech → "could you say
   it again?" without a model call; unclear or misheard → the agent asks to repeat and never guesses; off-topic →
   one polite sentence, back to the question. Interruption and double-save prevention are covered too.
-- Next: the grocery, puncture and car service packs.
+- **Five services** as config on one engine: water cans, grocery (Sheets), mobile puncture repair (Sheets),
+  doctor (Postgres, one patient per slot) and car service/water wash (Postgres, sessions with room for 6 cars:
+  `schedule.capacity`). Date details can have a booking window (`max_days_ahead`, e.g. grocery up to 3 days).
+  All shop details are fictional demo data.
 
 ## Run it locally
 

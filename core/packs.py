@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import random
 import re
+from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -15,6 +16,7 @@ PACKS_DIR = Path(__file__).resolve().parent.parent / "packs"
 
 SLOT_TYPES = {"string", "integer", "enum", "date", "time"}
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+DEFAULT_TIMEZONE = "Asia/Kolkata"
 _TIME = re.compile(r"^\s*(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?\s*$", re.I)
 _WINDOW = re.compile(r"^(\d{2}):(\d{2})-(\d{2}):(\d{2})$")
 
@@ -47,6 +49,7 @@ class Slot(BaseModel):
     min: Optional[int] = None        # integer
     max: Optional[int] = None
     values: Optional[List[str]] = None   # enum
+    max_days_ahead: Optional[int] = None  # date: from today up to this many days ahead (shop time zone)
     remember: bool = False           # offer it back to a returning caller (name, address), never quantities or times
 
     def json_schema(self) -> Dict[str, Any]:
@@ -77,7 +80,14 @@ class Slot(BaseModel):
             return v, None
         if self.type == "date":
             d = parse_date(raw)
-            return (d.isoformat(), None) if d else (None, f"{self.name} must be a date like 2026-12-31")
+            if d is None:
+                return None, f"{self.name} must be a date like 2026-12-31"
+            if self.max_days_ahead is not None:
+                today = datetime.now(ZoneInfo(DEFAULT_TIMEZONE)).date()
+                if not today <= d <= today + timedelta(days=self.max_days_ahead):
+                    return None, (f"{self.name} must be from today ({today.isoformat()}) up to "
+                                  f"{self.max_days_ahead} days ahead")
+            return d.isoformat(), None
         if self.type == "time":
             t = parse_time(raw)
             return (t, None) if t else (None, f"{self.name} must be a time like 10:15 or 17:30")
@@ -95,6 +105,7 @@ class Schedule(BaseModel):
     slot_minutes: int = 15
     days_ahead: int = 14                  # how far ahead callers may book
     min_notice_minutes: int = 30          # no booking that starts sooner than this
+    capacity: int = 1                     # bookings per time slot (doctor 1; a garage session may take 6 cars)
     hours: Dict[str, List[str]] = {}      # mon..sun -> ["10:00-13:00", "17:00-20:00"]; missing day = closed
     date_slot: str = "appointment_date"
     time_slot: str = "appointment_time"
@@ -138,8 +149,12 @@ class Schedule(BaseModel):
         return None
 
     def free_times(self, d: date, taken: Iterable[str], now: datetime) -> List[str]:
-        taken = set(taken)
-        return [t for t in self.times_on(d) if t not in taken and self.bookable(d, t, now)]
+        """Times with room left: fewer bookings than capacity, and far enough ahead."""
+        count = Counter(taken)
+        return [t for t in self.times_on(d) if count[t] < self.capacity and self.bookable(d, t, now)]
+
+    def is_full(self, t: str, taken: Iterable[str]) -> bool:
+        return Counter(taken)[t] >= self.capacity
 
     def describe(self) -> str:
         names = dict(zip(DAYS, ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]))
@@ -244,8 +259,10 @@ def _schedule_problems(pack: Pack) -> List[str]:
         slot = pack.slot(name)
         if slot is None or slot.type != kind or not slot.required:
             problems.append(f"schedule: needs a required {kind} slot named {name}")
-    if not 5 <= sc.slot_minutes <= 240:
-        problems.append("schedule: slot_minutes must be 5 to 240")
+    if not 5 <= sc.slot_minutes <= 480:
+        problems.append("schedule: slot_minutes must be 5 to 480")
+    if not 1 <= sc.capacity <= 100:
+        problems.append("schedule: capacity must be 1 to 100")
     for day, windows in sc.hours.items():
         if day not in DAYS:
             problems.append(f"schedule: unknown day {day} (use {', '.join(DAYS)})")

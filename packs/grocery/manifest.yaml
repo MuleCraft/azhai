@@ -1,0 +1,38 @@
+id: grocery
+title: Grocery order
+service_type: grocery
+locales: [en-IN, ta-IN, hi-IN]
+
+greeting:
+  en-IN: "Hello, this is Lakshmi Stores. What groceries do you need today?"
+  ta-IN: "வணக்கம், இது லட்சுமி ஸ்டோர்ஸ். இன்று என்ன மளிகை பொருட்கள் வேண்டும்?"
+  hi-IN: "नमस्ते, यह लक्ष्मी स्टोर्स है। आज कौन सा किराना सामान चाहिए?"
+
+greeting_returning:
+  en-IN: "Hello {{customer_name}}, welcome back to Lakshmi Stores! What do you need today?"
+  ta-IN: "வணக்கம் {{customer_name}}, லட்சுமி ஸ்டோர்ஸுக்கு மீண்டும் வருக! இன்று என்ன வேண்டும்?"
+  hi-IN: "नमस्ते {{customer_name}}, लक्ष्मी स्टोर्स में फिर से स्वागत है! आज क्या चाहिए?"
+
+statuses: ["In progress", "Completed"]
+
+menu:
+  name: { en-IN: "grocery delivery", ta-IN: "மளிகை பொருட்கள்", hi-IN: "किराना सामान" }
+  keywords: [grocery, groceries, rice, dal, oil, vegetables, provisions, மளிகை, அரிசி, பருப்பு, காய்கறி, எண்ணெய், किराना, राशन]
+  description: "home delivery of groceries from the neighbourhood store: rice, dal, oil, vegetables, milk, household items"
+
+slots:
+  - { name: customer_name, prompt: "What name should the order be under?", remember: true }
+  - { name: items, prompt: "Which items do you need, with quantity or pack size for each? (e.g. 5 kg ponni rice, 2 packets milk)" }
+  - { name: address, prompt: "What is the delivery address, with a landmark?", remember: true }
+  - { name: delivery_date, prompt: "Which day should we deliver?", type: date, max_days_ahead: 3 }
+  - { name: delivery_slot, prompt: "Morning (8 am to 12 pm) or evening (4 to 9 pm)?", type: enum, values: [morning, evening] }
+
+shape: order
+ref_prefix: GR
+storage: sheets
+fulfillment: [notify]
+
+confirmation_sms:
+  en-IN: "Lakshmi Stores: order {{ref}} for {{customer_name}}, {{delivery_date}} {{delivery_slot}}: {{items}}. Pay on delivery."
+  ta-IN: "லட்சுமி ஸ்டோர்ஸ்: ஆர்டர் {{ref}}, {{delivery_date}} {{delivery_slot}}: {{items}}. டெலிவரியில் பணம் செலுத்தவும்."
+  hi-IN: "लक्ष्मी स्टोर्स: ऑर्डर {{ref}}, {{delivery_date}} {{delivery_slot}}: {{items}}। डिलीवरी पर भुगतान करें।"
