@@ -114,6 +114,8 @@ Set `TWILIO_ACCOUNT_SID` and `TWILIO_PHONE_NUMBER`, then `SMS_ENABLED=1`. With `
 
 **Grocery bill.** `packs/grocery/catalogue.yaml` is the shop's price list (item, Tamil name, pack sizes, prices, delivery rules). The agent saves the caller's items with the `price_order` tool, which works out each line, the delivery charge and the total in code (the AI never adds prices). The bill is read back on the call, saved in the Sheet (`items`, `item_total`, `delivery_charge`, `bill_total`) and sent in the customer's SMS and the owner alert. Items not on the list are kept with "price to confirm". Any shop pack can use this by adding a `catalogue.yaml`.
 
+**The price list in the Sheet.** With Google Sheets set up, the price list lives in a `grocery_catalogue` tab (section, item, tamil_name, aliases, size, price, in_stock). On the first start it is created from `catalogue.yaml`; after that the shop owner edits prices, adds items or sets `in_stock` to No (a dropdown), and the app re-reads the tab every minute (`AZHAI_CATALOGUE_REFRESH`). Out-of-stock items are never promised. Bad rows are skipped with a warning, and if Google is down the last good list stays in use. Without a Sheet (`AZHAI_STORAGE=memory`), `catalogue.yaml` is used.
+
 **Owner alert.** Each new order or booking also sends the shop or clinic a short English SMS (`owner_sms` in the pack) with the details and the caller's number. Set the numbers in `AZHAI_OWNER_PHONES`, e.g. `water_can=+91XXXXXXXXXX,*=+91XXXXXXXXXX` (`*` = every other pack). A pack with no number skips the alert with a warning; the order itself is never held up.
 
 ## Layout

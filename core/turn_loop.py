@@ -133,8 +133,8 @@ class Session:
                                   else "")
                                + (f" [one of: {', '.join(s.values)}]" if s.values else "") for s in self.pack.slots)
         prompt = self.pack.system_prompt + "\n" + ENGINE_RULES + slot_lines
-        if self.pack.catalogue:
-            prompt += "\n" + CART_RULES
+        if self.pack.catalogue:      # the price list as it is now (the Sheet tab may have changed it)
+            prompt += self.pack.catalogue.prompt_text() + "\n" + CART_RULES
         sc = self.pack.schedule if self.pack.shape == "slot" else None
         if not sc and any(sl.type == "date" for sl in self.pack.slots):    # e.g. a grocery delivery date
             from zoneinfo import ZoneInfo

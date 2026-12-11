@@ -31,7 +31,10 @@ shape: order
 ref_prefix: GR
 storage: sheets
 fulfillment: [owner, notify]
-# The bill: catalogue.yaml is the price list; price_order works out the lines, delivery charge and total.
+# The bill: price_order works out the lines, delivery charge and total from the price list.
+# The price list lives in the Sheet tab below (the shop edits prices and in_stock Yes/No there);
+# catalogue.yaml fills that tab the first time and is the fallback when no Sheet is set up.
+catalogue_sheet: grocery_catalogue
 
 confirmation_sms:
   en-IN: "Lakshmi Stores order {{ref}} for {{customer_name}}, {{delivery_date}} {{delivery_slot}}: {{items}}. {{bill}}. Pay cash/UPI on delivery."

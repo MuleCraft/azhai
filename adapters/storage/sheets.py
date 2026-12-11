@@ -95,6 +95,31 @@ class SheetTable:
             "rule": {"condition": {"type": "ONE_OF_LIST", "values": [{"userEnteredValue": v} for v in values]},
                      "strict": True, "showCustomUi": True}}}]})
 
+    # ---- plain tables the shop edits (e.g. the grocery price list): not request tabs
+
+    def read_table(self, name: str) -> Optional[List[Dict[str, Any]]]:
+        """All rows of a tab as dicts; None when the tab does not exist (other errors are raised)."""
+        try:
+            ws = self.ss.worksheet(name)
+        except Exception as e:
+            if isinstance(e, KeyError) or type(e).__name__ == "WorksheetNotFound":
+                return None
+            raise
+        if not ws.row_values(1):
+            return []
+        return ws.get_all_records(numericise_ignore=["all"])
+
+    def create_table(self, name: str, header: List[str], rows: List[List[Any]],
+                     choices: Optional[Dict[str, List[str]]] = None) -> None:
+        ws = self.ss.add_worksheet(title=name, rows=max(len(rows) + 100, 200), cols=len(header))
+        ws.update([header] + [[str(v) for v in r] for r in rows], "A1")
+        for column, values in (choices or {}).items():
+            idx = header.index(column)
+            self.ss.batch_update({"requests": [{"setDataValidation": {
+                "range": {"sheetId": ws.id, "startRowIndex": 1, "startColumnIndex": idx, "endColumnIndex": idx + 1},
+                "rule": {"condition": {"type": "ONE_OF_LIST", "values": [{"userEnteredValue": v} for v in values]},
+                         "strict": True, "showCustomUi": True}}}]})
+
     def records(self, name: str) -> List[Dict[str, Any]]:
         # numericise_ignore keeps "+91..." phone numbers and refs as text
         return self.tab(name).get_all_records(numericise_ignore=["all"])
@@ -175,6 +200,13 @@ class SheetsStorage:
             out.append(rec)
         out.sort(key=lambda r: r.get("created_at") or "", reverse=True)
         return out[: spec.get("limit", 50)]
+
+    async def read_table(self, name: str) -> Optional[List[Dict[str, Any]]]:
+        return await self._run(self.table.read_table, name)
+
+    async def create_table(self, name: str, header: List[str], rows: List[List[Any]],
+                           choices: Optional[Dict[str, List[str]]] = None) -> None:
+        await self._run(self.table.create_table, name, header, rows, choices)
 
     async def configure_choices(self, service_type: str, column: str, values: List[str]) -> None:
         await self._run(self.table.set_choices, service_type, column, values)

@@ -34,6 +34,9 @@ class Settings:
     # Path to a service-account JSON file, or the JSON itself.
     google_service_account: str = field(default_factory=lambda: os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON", ""))
 
+    # Shop price lists kept in a Sheet tab (e.g. grocery_catalogue): seconds between re-reads.
+    catalogue_refresh_seconds: float = field(default_factory=lambda: float(os.getenv("AZHAI_CATALOGUE_REFRESH", "60")))
+
     # Postgres (slot packs: doctor, car service). Supabase: use the pooler connection string.
     database_url: str = field(default_factory=lambda: os.getenv("DATABASE_URL", ""))
 

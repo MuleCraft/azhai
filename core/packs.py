@@ -226,6 +226,7 @@ class Pack(BaseModel):
     # which computes the bill in code (item lines, delivery charge, total).
     catalogue: Optional[Catalogue] = None
     cart_slot: str = "items"
+    catalogue_sheet: Optional[str] = None   # a Sheet tab the shop edits (prices, in stock); re-read every minute
 
     def greeting_for(self, locale: str, known: Optional[Dict[str, Any]] = None) -> str:
         """The welcome line; for a returning caller, the personal one if every placeholder is known."""
@@ -282,8 +283,6 @@ def load_pack(pack_id: str) -> Pack:
     if cat_file.exists():
         manifest["catalogue"] = yaml.safe_load(cat_file.read_text(encoding="utf-8"))
     pack = Pack(**manifest)
-    if pack.catalogue:
-        pack.system_prompt += pack.catalogue.prompt_text()
     problems = [f"slot {s.name}: type must be one of {sorted(SLOT_TYPES)}" for s in pack.slots if s.type not in SLOT_TYPES]
     problems += [f"slot {s.name}: enum needs values" for s in pack.slots if s.type == "enum" and not s.values]
     if pack.catalogue:

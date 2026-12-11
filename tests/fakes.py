@@ -37,10 +37,11 @@ class FakeWorksheet:
 
     def update(self, values, rng):
         assert rng == "A1"
-        if self.rows:
-            self.rows[0] = list(values[0])
-        else:
-            self.rows.append(list(values[0]))
+        for i, row in enumerate(values):
+            if i < len(self.rows):
+                self.rows[i] = list(row)
+            else:
+                self.rows.append(list(row))
 
     def append_row(self, row, value_input_option=None):
         self.rows.append(list(row))

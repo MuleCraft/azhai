@@ -28,8 +28,9 @@ def item(name, size=None, qty=1):
 def test_price_list_is_valid_and_in_the_prompt():
     pack = load_pack("grocery")
     assert pack.catalogue.problems() == [] and len(pack.catalogue.items()) > 100
-    assert "- Ponni raw rice (பொன்னி அரிசி): 1 kg 62 · 5 kg 300 · 25 kg 1450" in pack.system_prompt
-    assert "Pickles, papad and dry fruits".upper() in pack.system_prompt
+    prompt = Session("CA", "en-IN", pack).history[0]["content"]
+    assert "- Ponni raw rice (பொன்னி அரிசி): 1 kg 62 · 5 kg 300 · 25 kg 1450" in prompt
+    assert "Pickles, papad and dry fruits".upper() in prompt
 
 
 def test_pack_sizes():

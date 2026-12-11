@@ -16,6 +16,7 @@ from adapters.storage.memory import MemoryStorage
 from adapters.storage.postgres import PostgresStorage
 from adapters.storage.sheets import SheetsStorage
 
+from .catalogue import CatalogueSync
 from .config import Settings, get_settings
 from .languages import supported, twiml_language_elements
 from .llm import make_llm
@@ -111,6 +112,14 @@ class PackRuntime:
         self.adapters = make_fulfillment(settings, pack, storages)
         self.view = storages.get("sheets") if "sheets" in pack.fulfillment and self.storage.name != "sheets" else None
         self.worker = FulfillmentWorker(self.outbox, self.adapters, self.storage, service_type=pack.service_type)
+        # Shop price list in a Sheet tab the owner edits (prices, in stock); catalogue.yaml without a Sheet.
+        self.catalogue_sync: Optional[CatalogueSync] = None
+        if (pack.catalogue and pack.catalogue_sheet and settings.storage_override != "memory"
+                and settings.google_sheet_id):
+            if "sheets" not in storages:
+                storages["sheets"] = SheetsStorage(settings.google_sheet_id, settings.google_service_account)
+            self.catalogue_sync = CatalogueSync(pack, storages["sheets"], pack.catalogue_sheet,
+                                                settings.catalogue_refresh_seconds)
 
 
 def create_app() -> FastAPI:
@@ -154,13 +163,21 @@ def create_app() -> FastAPI:
                         await choose(rt.pack.service_type, "status", rt.pack.statuses)
                     except Exception:
                         log.warning("could not set the status dropdown for %s", rt.pack.id, exc_info=True)
+            if rt.catalogue_sync:
+                await rt.catalogue_sync.start()
             rt.worker.start()
         log.info("azhai ready: packs=%s menu=%s storage=%s outbox=%s sessions=%s", [p.id for p in packs],
                  languages or "off", {p.id: runtimes[p.id].storage.name for p in packs},
                  outbox.name if outbox else "memory", sessions.name)
+        for rt in runtimes.values():
+            if rt.pack.catalogue:
+                src = rt.catalogue_sync.source if rt.catalogue_sync else "catalogue.yaml"
+                log.info("%s price list: %d items from %s", rt.pack.id, len(rt.pack.catalogue.items()), src)
         yield
         for rt in runtimes.values():
             await rt.worker.stop()
+            if rt.catalogue_sync:
+                await rt.catalogue_sync.stop()
         if outbox is not None:
             await outbox.stop()
         for storage in storages.values():
