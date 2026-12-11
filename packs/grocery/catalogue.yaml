@@ -1,0 +1,176 @@
+# Lakshmi Stores price list (fictional sample data for the demo; prices in rupees).
+# The bill is computed from this file, never by the AI. To change a price, edit it here.
+# Pack sizes look like 500 g, 1 kg, 1 L, 500 ml, 6 pcs, 1 pack, 1 bunch.
+currency: Rs
+delivery: { minimum_order: 200, free_above: 500, charge: 30 }
+
+sections:
+  - name: Rice and flour
+    ta: அரிசி, மாவு
+    items:
+      - { name: Ponni raw rice, ta: பொன்னி அரிசி, aliases: [ponni rice, ponni], prices: { 1 kg: 62, 5 kg: 300, 25 kg: 1450 } }
+      - { name: Idli rice, ta: இட்லி அரிசி, aliases: [boiled rice, puzhungal arisi, புழுங்கல் அரிசி], prices: { 1 kg: 48, 5 kg: 230 } }
+      - { name: Basmati rice, prices: { 1 kg: 140 } }
+      - { name: Seeraga samba rice, ta: சீரக சம்பா, aliases: [jeeraga samba], prices: { 1 kg: 120 } }
+      - { name: Wheat atta, ta: கோதுமை மாவு, aliases: [atta, wheat flour], prices: { 1 kg: 55, 5 kg: 260 } }
+      - { name: Maida, ta: மைதா, prices: { 1 kg: 45 } }
+      - { name: Rava, ta: ரவை, aliases: [sooji, semolina], prices: { 500 g: 30, 1 kg: 58 } }
+      - { name: Rice flour, ta: அரிசி மாவு, prices: { 1 kg: 50 } }
+      - { name: Ragi flour, ta: கேழ்வரகு மாவு, aliases: [ragi], prices: { 500 g: 40 } }
+      - { name: Besan, ta: கடலை மாவு, aliases: [gram flour, kadalai maavu], prices: { 500 g: 55 } }
+      - { name: Idli dosa batter, ta: இட்லி மாவு, aliases: [idli batter, dosa batter, batter], prices: { 1 kg: 60 } }
+
+  - name: Dal and pulses
+    ta: பருப்பு வகைகள்
+    items:
+      - { name: Toor dal, ta: துவரம் பருப்பு, aliases: [thuvaram paruppu], prices: { 500 g: 82, 1 kg: 160 } }
+      - { name: Urad dal, ta: உளுத்தம் பருப்பு, aliases: [ulundhu, ulutham paruppu], prices: { 500 g: 72, 1 kg: 140 } }
+      - { name: Moong dal, ta: பாசிப் பருப்பு, aliases: [pasi paruppu], prices: { 500 g: 67, 1 kg: 130 } }
+      - { name: Chana dal, ta: கடலைப் பருப்பு, aliases: [kadalai paruppu], prices: { 500 g: 49, 1 kg: 95 } }
+      - { name: Bengal gram, ta: கொண்டைக்கடலை, aliases: [kondakadalai, chickpeas, chana], prices: { 500 g: 52, 1 kg: 100 } }
+      - { name: Green gram, ta: பச்சைப் பயறு, aliases: [pachai payaru, moong whole], prices: { 500 g: 62, 1 kg: 120 } }
+      - { name: Roasted gram, ta: பொட்டுக்கடலை, aliases: [pottukadalai], prices: { 500 g: 60 } }
+      - { name: Groundnuts, ta: நிலக்கடலை, aliases: [peanuts, verkadalai], prices: { 500 g: 70 } }
+
+  - name: Oil and ghee
+    ta: எண்ணெய், நெய்
+    items:
+      - { name: Groundnut oil, ta: கடலை எண்ணெய், aliases: [kadalai ennai, peanut oil], prices: { 1 L: 190, 5 L: 920 } }
+      - { name: Gingelly oil, ta: நல்லெண்ணெய், aliases: [sesame oil, nallennai], prices: { 500 ml: 165, 1 L: 320 } }
+      - { name: Sunflower oil, prices: { 1 L: 150, 5 L: 720 } }
+      - { name: Coconut oil, ta: தேங்காய் எண்ணெய், prices: { 500 ml: 140, 1 L: 270 } }
+      - { name: Ghee, ta: நெய், aliases: [nei], prices: { 200 ml: 140, 500 ml: 330, 1 L: 640 } }
+
+  - name: Sugar, salt, tea and coffee
+    items:
+      - { name: Sugar, ta: சர்க்கரை, aliases: [sakkarai], prices: { 1 kg: 46 } }
+      - { name: Jaggery, ta: வெல்லம், aliases: [vellam], prices: { 1 kg: 70 } }
+      - { name: Salt, ta: உப்பு, aliases: [uppu], prices: { 1 kg: 25 } }
+      - { name: Tea powder, ta: டீ தூள், aliases: [tea], prices: { 250 g: 130, 500 g: 255 } }
+      - { name: Filter coffee powder, ta: காபி தூள், aliases: [coffee powder, filter coffee], prices: { 250 g: 150, 500 g: 295 } }
+      - { name: Instant coffee, prices: { 50 g: 160 } }
+
+  - name: Spices and masala
+    ta: மசாலா
+    items:
+      - { name: Chilli powder, ta: மிளகாய் தூள், prices: { 100 g: 40, 250 g: 95 } }
+      - { name: Turmeric powder, ta: மஞ்சள் தூள், aliases: [turmeric, manjal], prices: { 100 g: 30 } }
+      - { name: Coriander powder, ta: மல்லித் தூள், aliases: [malli thool], prices: { 100 g: 30 } }
+      - { name: Sambar powder, ta: சாம்பார் பொடி, prices: { 100 g: 45 } }
+      - { name: Rasam powder, ta: ரசம் பொடி, prices: { 100 g: 40 } }
+      - { name: Garam masala, prices: { 50 g: 45 } }
+      - { name: Mustard, ta: கடுகு, aliases: [kadugu, mustard seeds], prices: { 100 g: 20 } }
+      - { name: Cumin, ta: சீரகம், aliases: [jeeragam, jeera], prices: { 100 g: 45 } }
+      - { name: Pepper, ta: மிளகு, aliases: [milagu, black pepper], prices: { 100 g: 90 } }
+      - { name: Fenugreek, ta: வெந்தயம், aliases: [vendhayam, methi], prices: { 100 g: 20 } }
+      - { name: Tamarind, ta: புளி, aliases: [puli], prices: { 250 g: 60, 500 g: 115 } }
+      - { name: Dry red chillies, ta: வத்தல், aliases: [vathal, red chilli], prices: { 100 g: 35 } }
+      - { name: Asafoetida, ta: பெருங்காயம், aliases: [perungayam, hing], prices: { 50 g: 60 } }
+
+  - name: Milk and dairy
+    ta: பால் பொருட்கள்
+    items:
+      - { name: Milk, ta: பால், aliases: [paal, milk packet], prices: { 500 ml: 27, 1 L: 54 } }
+      - { name: Curd, ta: தயிர், aliases: [thayir, yogurt], prices: { 500 g: 35 } }
+      - { name: Butter, prices: { 100 g: 58, 500 g: 285 } }
+      - { name: Paneer, prices: { 200 g: 90 } }
+      - { name: Cheese slices, prices: { 10 pcs: 140 } }
+
+  - name: Vegetables
+    ta: காய்கறிகள்
+    items:
+      - { name: Onion, ta: வெங்காயம், aliases: [vengayam, big onion], prices: { 1 kg: 40, 500 g: 20, 250 g: 10 } }
+      - { name: Small onion, ta: சின்ன வெங்காயம், aliases: [shallots, chinna vengayam, sambar onion], prices: { 1 kg: 70, 500 g: 35, 250 g: 18 } }
+      - { name: Tomato, ta: தக்காளி, aliases: [thakkali], prices: { 1 kg: 35, 500 g: 18, 250 g: 9 } }
+      - { name: Potato, ta: உருளைக்கிழங்கு, aliases: [urulaikizhangu], prices: { 1 kg: 40, 500 g: 20 } }
+      - { name: Carrot, prices: { 1 kg: 60, 500 g: 30, 250 g: 15 } }
+      - { name: Beans, prices: { 1 kg: 70, 500 g: 35, 250 g: 18 } }
+      - { name: Brinjal, ta: கத்தரிக்காய், aliases: [kathirikai, eggplant], prices: { 1 kg: 50, 500 g: 25, 250 g: 13 } }
+      - { name: Lady's finger, ta: வெண்டைக்காய், aliases: [ladies finger, okra, vendakkai, bhindi], prices: { 1 kg: 60, 500 g: 30, 250 g: 15 } }
+      - { name: Drumstick, ta: முருங்கைக்காய், aliases: [murungakkai], prices: { 2 pcs: 20 } }
+      - { name: Green chillies, ta: பச்சை மிளகாய், aliases: [green chilli], prices: { 100 g: 10, 250 g: 25 } }
+      - { name: Ginger, ta: இஞ்சி, aliases: [inji], prices: { 100 g: 15, 250 g: 35 } }
+      - { name: Garlic, ta: பூண்டு, aliases: [poondu], prices: { 100 g: 30, 250 g: 70 } }
+      - { name: Coconut, ta: தேங்காய், aliases: [thengai], prices: { 1 pc: 35 } }
+      - { name: Curry leaves, ta: கறிவேப்பிலை, aliases: [karuveppilai], prices: { 1 bunch: 10 } }
+      - { name: Coriander leaves, ta: கொத்தமல்லி, aliases: [kothamalli, coriander], prices: { 1 bunch: 10 } }
+      - { name: Lemon, ta: எலுமிச்சை, aliases: [lime, elumichai], prices: { 4 pcs: 20 } }
+
+  - name: Fruits
+    ta: பழங்கள்
+    items:
+      - { name: Banana, ta: வாழைப்பழம், aliases: [vazhaipazham, bananas], prices: { 1 dozen: 60 } }
+      - { name: Apple, prices: { 1 kg: 180, 500 g: 90 } }
+      - { name: Orange, prices: { 1 kg: 100, 500 g: 50 } }
+      - { name: Pomegranate, ta: மாதுளை, prices: { 1 kg: 160, 500 g: 80 } }
+      - { name: Papaya, ta: பப்பாளி, prices: { 1 pc: 50 } }
+
+  - name: Bread, eggs and breakfast
+    items:
+      - { name: Bread, prices: { 400 g: 45 } }
+      - { name: Eggs, ta: முட்டை, aliases: [egg, muttai], prices: { 6 pcs: 42, 30 pcs: 200 } }
+      - { name: Oats, prices: { 500 g: 110 } }
+      - { name: Cornflakes, prices: { 250 g: 120 } }
+      - { name: Rava idli mix, prices: { 200 g: 60 } }
+      - { name: Semiya, ta: சேமியா, aliases: [vermicelli], prices: { 200 g: 25 } }
+
+  - name: Snacks, biscuits and drinks
+    ta: தின்பண்டங்கள்
+    items:
+      - { name: Marie biscuits, aliases: [marie], prices: { 1 pack: 30 } }
+      - { name: Glucose biscuits, aliases: [glucose biscuit], prices: { 1 pack: 10 } }
+      - { name: Cream biscuits, aliases: [cream biscuit], prices: { 1 pack: 30 } }
+      - { name: Murukku, ta: முறுக்கு, prices: { 200 g: 60 } }
+      - { name: Mixture, ta: மிக்சர், prices: { 200 g: 60 } }
+      - { name: Potato chips, aliases: [chips], prices: { 50 g: 20 } }
+      - { name: Noodles, aliases: [instant noodles], prices: { 1 pack: 15 } }
+      - { name: Rusk, prices: { 200 g: 45 } }
+      - { name: Soft drink, aliases: [cool drink, cold drink, soda], prices: { 750 ml: 40, 2 L: 95 } }
+      - { name: Packaged drinking water, aliases: [water bottle, mineral water], prices: { 1 L: 20 } }
+      - { name: Fruit juice, aliases: [juice], prices: { 1 L: 110 } }
+
+  - name: Pickles, papad and dry fruits
+    ta: ஊறுகாய், அப்பளம்
+    items:
+      - { name: Mango pickle, ta: மாங்காய் ஊறுகாய், aliases: [pickle, oorugai], prices: { 200 g: 55 } }
+      - { name: Lemon pickle, ta: எலுமிச்சை ஊறுகாய், prices: { 200 g: 55 } }
+      - { name: Appalam, ta: அப்பளம், aliases: [papad, pappadam], prices: { 1 pack: 40 } }
+      - { name: Cashew nuts, ta: முந்திரி, aliases: [cashew, mundhiri], prices: { 100 g: 110 } }
+      - { name: Raisins, ta: திராட்சை, aliases: [dry grapes, kismis], prices: { 100 g: 45 } }
+      - { name: Almonds, ta: பாதாம், aliases: [badam], prices: { 100 g: 120 } }
+      - { name: Cardamom, ta: ஏலக்காய், aliases: [elakkai, elaichi], prices: { 25 g: 75 } }
+
+  - name: Cleaning and household
+    ta: வீட்டு உபயோகப் பொருட்கள்
+    items:
+      - { name: Washing powder, aliases: [detergent powder], prices: { 1 kg: 120 } }
+      - { name: Detergent bar, aliases: [washing soap, bar soap], prices: { 4 pcs: 40 } }
+      - { name: Dishwash bar, prices: { 3 pcs: 30 } }
+      - { name: Dishwash liquid, prices: { 500 ml: 110 } }
+      - { name: Floor cleaner, prices: { 1 L: 190 } }
+      - { name: Toilet cleaner, prices: { 500 ml: 95 } }
+      - { name: Phenyl, prices: { 1 L: 70 } }
+      - { name: Mosquito coil, prices: { 10 pcs: 35 } }
+      - { name: Garbage bags, prices: { 30 pcs: 60 } }
+      - { name: Matchbox, ta: தீப்பெட்டி, aliases: [match box, theepetti], prices: { 10 pcs: 20 } }
+
+  - name: Pooja items
+    ta: பூஜை பொருட்கள்
+    items:
+      - { name: Camphor, ta: கற்பூரம், aliases: [karpooram], prices: { 50 g: 45 } }
+      - { name: Agarbatti, ta: ஊதுபத்தி, aliases: [incense sticks, oodhubathi], prices: { 1 pack: 30 } }
+      - { name: Lamp oil, ta: விளக்கு எண்ணெய், aliases: [deepam oil, vilakku ennai], prices: { 500 ml: 90 } }
+      - { name: Cotton wicks, ta: திரி, aliases: [wicks, thiri], prices: { 1 pack: 20 } }
+      - { name: Kumkum, ta: குங்குமம், aliases: [kungumam], prices: { 1 pack: 15 } }
+      - { name: Sambrani, ta: சாம்பிராணி, aliases: [dhoop], prices: { 1 pack: 40 } }
+
+  - name: Personal and baby care
+    items:
+      - { name: Bath soap, aliases: [soap], prices: { 4 pcs: 120 } }
+      - { name: Shampoo sachets, aliases: [shampoo], prices: { 10 pcs: 20 } }
+      - { name: Toothpaste, prices: { 150 g: 95 } }
+      - { name: Toothbrush, prices: { 1 pc: 30 } }
+      - { name: Coconut hair oil, aliases: [hair oil], prices: { 200 ml: 95 } }
+      - { name: Sanitary pads, prices: { 1 pack: 90 } }
+      - { name: Baby diapers, aliases: [diapers], prices: { 1 pack: 350 } }
+      - { name: Baby soap, prices: { 1 pc: 60 } }

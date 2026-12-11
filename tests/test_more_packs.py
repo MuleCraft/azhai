@@ -52,12 +52,15 @@ async def test_grocery_delivery_date_is_today_to_three_days_ahead():
     for bad in (today - timedelta(days=1), today + timedelta(days=4)):
         r = await rt.run("collect_slots", {"delivery_date": bad.isoformat()}, s)
         assert not r["ok"] and "up to 3 days ahead" in r["problems"][0]
-    r = await rt.run("collect_slots", {"customer_name": "Kavitha", "items": "5 kg ponni rice, 2 packets milk",
+    r = await rt.run("collect_slots", {"customer_name": "Kavitha",
                                        "address": "7 Anna Nagar", "delivery_date": (today + timedelta(days=1)).isoformat(),
                                        "delivery_slot": "Evening"}, s)
     assert r["ok"] and s.slots["delivery_slot"] == "evening"
+    r = await rt.run("price_order", {"items": [{"item": "Ponni raw rice", "size": "5 kg", "quantity": 1},
+                                               {"item": "Milk", "size": "500 ml", "quantity": 2}]}, s)
+    assert r["ok"] and r["missing"] == []
     assert (await rt.run("create_request", {"caller_confirmed": True}, s))["reference"].startswith("GR")
-    assert "5 kg ponni rice" in rt.outbox.items[0]["req"]["sms_text"]
+    assert "Ponni raw rice 5 kg x1 Rs300" in rt.outbox.items[0]["req"]["sms_text"]
 
 
 def test_order_services_with_a_date_get_todays_date_in_the_prompt():

@@ -12,6 +12,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import yaml
 from pydantic import BaseModel
 
+from .catalogue import Catalogue
+
 PACKS_DIR = Path(__file__).resolve().parent.parent / "packs"
 
 SLOT_TYPES = {"string", "integer", "enum", "date", "time"}
@@ -220,6 +222,10 @@ class Pack(BaseModel):
     schedule: Optional[Schedule] = None    # slot packs only
     menu: Optional[PackMenu] = None        # name + keywords in the call menu
     system_prompt: str = ""
+    # Shop packs: a price list (catalogue.yaml). The items slot is then filled by price_order,
+    # which computes the bill in code (item lines, delivery charge, total).
+    catalogue: Optional[Catalogue] = None
+    cart_slot: str = "items"
 
     def greeting_for(self, locale: str, known: Optional[Dict[str, Any]] = None) -> str:
         """The welcome line; for a returning caller, the personal one if every placeholder is known."""
@@ -272,9 +278,19 @@ def load_pack(pack_id: str) -> Pack:
     manifest = yaml.safe_load((pdir / "manifest.yaml").read_text(encoding="utf-8"))
     prompt_file = pdir / "prompt.md"
     manifest["system_prompt"] = prompt_file.read_text(encoding="utf-8") if prompt_file.exists() else ""
+    cat_file = pdir / "catalogue.yaml"
+    if cat_file.exists():
+        manifest["catalogue"] = yaml.safe_load(cat_file.read_text(encoding="utf-8"))
     pack = Pack(**manifest)
+    if pack.catalogue:
+        pack.system_prompt += pack.catalogue.prompt_text()
     problems = [f"slot {s.name}: type must be one of {sorted(SLOT_TYPES)}" for s in pack.slots if s.type not in SLOT_TYPES]
     problems += [f"slot {s.name}: enum needs values" for s in pack.slots if s.type == "enum" and not s.values]
+    if pack.catalogue:
+        problems += pack.catalogue.problems()
+        cart = pack.slot(pack.cart_slot)
+        if cart is None or cart.type != "string":
+            problems.append(f"catalogue: needs a string slot named {pack.cart_slot} for the item list")
     if pack.shape not in ("order", "slot"):
         problems.append("shape must be 'order' or 'slot'")
     if pack.shape == "slot":

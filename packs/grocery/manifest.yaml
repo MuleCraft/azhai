@@ -22,7 +22,7 @@ menu:
 
 slots:
   - { name: customer_name, prompt: "What name should the order be under?", remember: true }
-  - { name: items, prompt: "Which items do you need, with quantity or pack size for each? (e.g. 5 kg ponni rice, 2 packets milk)" }
+  - { name: items, prompt: "Which items do you need, with pack size and quantity for each? (e.g. 5 kg ponni rice, 2 packets milk)" }
   - { name: address, prompt: "What is the delivery address, with a landmark?", remember: true }
   - { name: delivery_date, prompt: "Which day should we deliver?", type: date, max_days_ahead: 3 }
   - { name: delivery_slot, prompt: "Morning (8 am to 12 pm) or evening (4 to 9 pm)?", type: enum, values: [morning, evening] }
@@ -31,11 +31,12 @@ shape: order
 ref_prefix: GR
 storage: sheets
 fulfillment: [owner, notify]
+# The bill: catalogue.yaml is the price list; price_order works out the lines, delivery charge and total.
 
 confirmation_sms:
-  en-IN: "Lakshmi Stores: order {{ref}} for {{customer_name}}, {{delivery_date}} {{delivery_slot}}: {{items}}. Pay on delivery."
-  ta-IN: "லட்சுமி ஸ்டோர்ஸ்: ஆர்டர் {{ref}}, {{delivery_date}} {{delivery_slot}}: {{items}}. டெலிவரியில் பணம் செலுத்தவும்."
-  hi-IN: "लक्ष्मी स्टोर्स: ऑर्डर {{ref}}, {{delivery_date}} {{delivery_slot}}: {{items}}। डिलीवरी पर भुगतान करें।"
+  en-IN: "Lakshmi Stores order {{ref}} for {{customer_name}}, {{delivery_date}} {{delivery_slot}}: {{items}}. {{bill}}. Pay cash/UPI on delivery."
+  ta-IN: "லட்சுமி ஸ்டோர்ஸ் ஆர்டர் {{ref}}, {{delivery_date}} {{delivery_slot}}: {{items}}. {{bill}}. டெலிவரியில் பணம்/UPI."
+  hi-IN: "लक्ष्मी स्टोर्स ऑर्डर {{ref}}, {{delivery_date}} {{delivery_slot}}: {{items}}. {{bill}}. डिलीवरी पर नकद/UPI."
 
 # Alert to the shop/clinic (number from AZHAI_OWNER_PHONES, never in the repo). English, like the stored data.
-owner_sms: "New grocery order {{ref}} for {{customer_name}}: {{items}}. Deliver {{delivery_date}} {{delivery_slot}} to {{address}}. Caller {{caller}}."
+owner_sms: "New grocery order {{ref}} for {{customer_name}}: {{items}}. {{bill}}. Deliver {{delivery_date}} {{delivery_slot}} to {{address}}. Caller {{caller}}."

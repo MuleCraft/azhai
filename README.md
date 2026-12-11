@@ -112,6 +112,8 @@ Postgres tests run when `AZHAI_TEST_DATABASE_URL` points at an empty test databa
 
 Set `TWILIO_ACCOUNT_SID` and `TWILIO_PHONE_NUMBER`, then `SMS_ENABLED=1`. With `SMS_ENABLED=0`, the SMS text is only logged.
 
+**Grocery bill.** `packs/grocery/catalogue.yaml` is the shop's price list (item, Tamil name, pack sizes, prices, delivery rules). The agent saves the caller's items with the `price_order` tool, which works out each line, the delivery charge and the total in code (the AI never adds prices). The bill is read back on the call, saved in the Sheet (`items`, `item_total`, `delivery_charge`, `bill_total`) and sent in the customer's SMS and the owner alert. Items not on the list are kept with "price to confirm". Any shop pack can use this by adding a `catalogue.yaml`.
+
 **Owner alert.** Each new order or booking also sends the shop or clinic a short English SMS (`owner_sms` in the pack) with the details and the caller's number. Set the numbers in `AZHAI_OWNER_PHONES`, e.g. `water_can=+91XXXXXXXXXX,*=+91XXXXXXXXXX` (`*` = every other pack). A pack with no number skips the alert with a warning; the order itself is never held up.
 
 ## Layout

@@ -6,6 +6,7 @@ Engine mechanics only — nothing here is specific to a use case:
   check_request_status  look up the caller's own earlier requests
   end_call              hang up after the goodbye
   find_free_slots       slot packs only: free times on a date (opening hours minus bookings)
+  price_order           shop packs only: price the item list from the catalogue (the bill is code, not the LLM)
 
 Slot packs reserve the time atomically (storage.reserve) before the request is saved,
 so two callers can never both get the same appointment.
@@ -61,12 +62,25 @@ class ToolRuntime:
              "parameters": _obj({"date": {"type": "string", "description": "YYYY-MM-DD"},
                                  **({self.sched.resource_slot: {"type": "string", "enum": list(self.sched.resources)}}
                                     if self.sched.resource_slot else {})}, ["date"])}])
+        if p.catalogue:
+            slot_tools.append(
+                {"name": "price_order",
+                 "description": "Price the caller's item list from the price list and save it as the order's items. "
+                                "Send the WHOLE list every time it changes (it replaces the earlier one). Use the exact "
+                                "item names and pack sizes from the price list; an item that is not listed keeps the "
+                                "caller's words in English and is priced by the shop later.",
+                 "parameters": _obj({"items": {"type": "array", "items": _obj({
+                     "item": {"type": "string", "description": "item name from the price list"},
+                     "size": {"type": "string", "description": "pack size, e.g. 1 kg, 500 g, 1 L, 6 pcs"},
+                     "quantity": {"type": "integer", "description": "number of packs of that size"}},
+                     ["item", "quantity"])}}, ["items"])})
+        details = [sl for sl in p.slots if not (p.catalogue and sl.name == p.cart_slot)]
         return slot_tools + [
             {"name": "collect_slots",
              "description": f"Save the details the caller just gave for the {p.title.lower()}. Include only details "
                             "you heard." + (" Write every value in English letters: transliterate names and places, "
                                             "translate other words." if self.store_english else ""),
-             "parameters": _obj({s.name: s.json_schema() for s in p.slots}, [])},
+             "parameters": _obj({s.name: s.json_schema() for s in details}, [])},
             {"name": "create_request",
              "description": f"Place the {p.title.lower()} once every required detail is saved AND the caller clearly said yes to your read-back.",
              "parameters": _obj({"caller_confirmed": {"type": "boolean", "description": "true only after a clear yes"}}, ["caller_confirmed"])},
@@ -119,6 +133,9 @@ class ToolRuntime:
             if slot is None:
                 problems.append(f"{key} is not a detail of this service")
                 continue
+            if self.pack.catalogue and key == self.pack.cart_slot:
+                problems.append(f"save {key} with price_order, which also works out the bill")
+                continue
             if not slot.required and (raw is None or str(raw).strip() == ""):
                 continue
             value, problem = slot.validate_value(raw)
@@ -136,6 +153,56 @@ class ToolRuntime:
                 if k not in s.slots:
                     saved.pop(k, None)
         return {"ok": not problems, "saved": saved, "problems": problems, "missing": self.pack.missing(s.slots), **extra}
+
+    # ---- shop packs: the bill
+
+    BILL_KEYS = ("item_total", "delivery_charge", "bill_total", "bill")
+
+    async def _t_price_order(self, args: Dict[str, Any], s: "Session") -> Dict[str, Any]:
+        cat, cart = self.pack.catalogue, self.pack.cart_slot
+        if cat is None:
+            return {"ok": False, "error": "this service has no price list"}
+        wanted = args.get("items")
+        if not isinstance(wanted, list):
+            return {"ok": False, "error": "items must be a list of {item, size, quantity}"}
+        bill = cat.price(wanted)
+        problems = list(bill["problems"])
+        if self.store_english:
+            for ln in bill["lines"]:
+                if NATIVE_SCRIPT.search(ln["item"]):
+                    problems.append(f"{ln['item']}: " + ENGLISH_ONLY.format(key="the item name"))
+            if any(NATIVE_SCRIPT.search(ln["item"]) for ln in bill["lines"]):
+                bill["lines"] = []
+        for k in (cart, *self.BILL_KEYS):
+            s.slots.pop(k, None)
+        s.say_total = ""
+        if not bill["lines"]:
+            return {"ok": False, "problems": problems or ["no items yet"], "missing": self.pack.missing(s.slots)}
+        s.slots[cart] = cat.items_text(bill)
+        s.slots.update(item_total=bill["item_total"], delivery_charge=bill["delivery_charge"],
+                       bill_total=bill["total"], bill=cat.bill_text(bill))
+        s.say_total = cat.spoken_total(bill)
+        out = {"ok": not problems, "lines": bill["lines"], "item_total": bill["item_total"],
+               "delivery_charge": bill["delivery_charge"], "total": bill["total"],
+               "priced_by_shop_later": bill["to_confirm"], "problems": problems,
+               "missing": self.pack.missing(s.slots),
+               "say_total": cat.spoken_total(bill),
+               "read_back": "Read the items back once and then say say_total (in the caller's language)."}
+        if bill["below_minimum"]:
+            out["below_minimum"] = (f"the minimum order is {cat.delivery.minimum_order} rupees; "
+                                    "ask if they want to add something")
+        return out
+
+    def _bill_problem(self, s: "Session") -> Optional[str]:
+        cat = self.pack.catalogue
+        if not cat:
+            return None
+        if "bill_total" not in s.slots:
+            return "price the item list with price_order first"
+        if (s.slots["item_total"] < cat.delivery.minimum_order
+                and "price to confirm" not in str(s.slots.get(self.pack.cart_slot))):
+            return f"the minimum order is {cat.delivery.minimum_order} rupees; ask the caller to add items"
+        return None
 
     # ---- slot packs
 
@@ -245,6 +312,9 @@ class ToolRuntime:
         missing = self.pack.missing(s.slots)
         if missing:
             return {"ok": False, "error": "nothing was saved: details missing", "missing": missing}
+        problem = self._bill_problem(s)
+        if problem:
+            return {"ok": False, "error": "nothing was saved: " + problem}
         slot_key = None
         if self.sched:
             problems: List[str] = []
@@ -285,8 +355,13 @@ class ToolRuntime:
         s.refs.append(ref)
         s.slots = {}
         log.info("captured %s (%s)", ref, self.pack.service_type)
-        return {"ok": True, "reference": ref, "reference_spoken": " ".join(ref),
+        done = {"ok": True, "reference": ref, "reference_spoken": " ".join(ref),
                 "sms": "an SMS confirmation will follow" if sms and self.pack.fulfillment else "no SMS for this service"}
+        if "bill_total" in rec["payload"]:
+            done["bill"] = rec["payload"]["bill"]
+            done["say_total"] = s.say_total
+            s.say_total = ""
+        return done
 
     async def _t_check_request_status(self, args: Dict[str, Any], s: "Session") -> Dict[str, Any]:
         ref = (args.get("reference") or "").replace(" ", "").replace("-", "").upper() or None
