@@ -28,6 +28,12 @@ Azhai (அழை, "to call") lets a local grocery, clinic or service shop run it
   saved under `azhai:call:<CallSid>` after every step, so any worker can continue a call (`REDIS_URL`; empty = memory).
 - **US-6 language:** callers can switch language mid-call (`switch_language` tool: Twilio voice and recognition
   follow), and after two misunderstandings in Tamil or Hindi the call falls back to English.
+- **Transactional outbox (LLD §11):** with `DATABASE_URL` set, fulfillment goes through the `outbox` table: a doctor or
+  car booking and its outbox row are written in one transaction; workers claim rows with a lease (no double sends),
+  retry with backoff and dead-letter permanent failures (logged as `ALERT`). Without a database: in memory.
+- **The Sheet as a view (LLD §10):** doctor and car bookings stay in Postgres and are also copied into their own tab of
+  the shop's Google Sheet by the `sheets` fulfillment adapter. Every Sheet tab has a `tenant_id` column and lookups
+  only return that tenant's rows (LLD §13).
 - **Five services** as config on one engine: water cans, grocery (Sheets), mobile puncture repair (Sheets),
   doctor (Postgres, one patient per slot) and car service/water wash (Postgres, sessions with room for 6 cars:
   `schedule.capacity`). Date details can have a booking window (`max_days_ahead`, e.g. grocery up to 3 days).

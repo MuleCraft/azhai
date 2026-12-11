@@ -30,7 +30,8 @@ shape: slot
 statuses: ["Booked", "Completed", "Cancelled"]
 ref_prefix: DR
 storage: postgres
-fulfillment: [notify]
+# LLD §10: Postgres is the record; the shop's Google Sheet gets a copy (a view) via the outbox.
+fulfillment: [sheets, notify]
 
 schedule:
   timezone: Asia/Kolkata

@@ -24,7 +24,8 @@ from .menu import FALLBACK_AFTER, FALLBACK_LOCALE, CallMenu, Step
 from .router import ServiceRouter
 from .sessions import make_session_store
 from . import silence
-from .outbox import FulfillmentWorker, Outbox
+from .outbox import FulfillmentWorker, Outbox, PostgresOutbox
+from adapters.fulfillment.sheets_view import SheetsViewAdapter, SkippedViewAdapter
 from .packs import Pack, load_pack
 from .tools import ToolRuntime
 from .turn_loop import Session, run_turn, speak_seconds
@@ -52,10 +53,21 @@ def make_storage(settings: Settings, pack: Pack) -> Any:
     return storage
 
 
-def make_fulfillment(settings: Settings, pack: Pack) -> Dict[str, Any]:
+def make_fulfillment(settings: Settings, pack: Pack, storages: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    storages = storages if storages is not None else {}
+
+    def sheet_view() -> Any:
+        """LLD §10: slot packs keep Postgres as the record and the Sheet as a view."""
+        if settings.storage_override == "memory":
+            return SkippedViewAdapter()
+        if "sheets" not in storages:            # share the one serialized Sheets writer
+            storages["sheets"] = SheetsStorage(settings.google_sheet_id, settings.google_service_account)
+        return SheetsViewAdapter(storages["sheets"])
+
     available = {
         "notify": lambda: NotifyAdapter(settings.twilio_account_sid, settings.twilio_auth_token,
                                         settings.twilio_phone_number, settings.sms_enabled),
+        "sheets": sheet_view,
     }
     unknown = [n for n in pack.fulfillment if n not in available]
     if unknown:
@@ -76,17 +88,19 @@ class PackRuntime:
     """Everything one pack needs at call time: its storage, outbox, tools and fulfillment worker."""
 
     def __init__(self, settings: Settings, pack: Pack, storages: Dict[str, Any],
-                 languages: Optional[List[str]] = None) -> None:
+                 languages: Optional[List[str]] = None, outbox: Any = None) -> None:
         kind = settings.storage_override or pack.storage
         if kind not in storages:                         # packs bound to the same store share one instance
             storages[kind] = make_storage(settings, pack)
         self.pack, self.storage = pack, storages[kind]
         if pack.shape == "slot" and not self.storage.supports_atomic_reserve:
             raise RuntimeError(f"pack {pack.id} needs atomic reserve; '{self.storage.name}' storage cannot provide it")
-        self.outbox = Outbox()
+        self.outbox = outbox if outbox is not None else Outbox()      # shared Postgres outbox, or one in memory
         self.tools = ToolRuntime(pack, self.storage, self.outbox, settings.tenant_id,
                                  store_english=settings.store_english, languages=languages)
-        self.worker = FulfillmentWorker(self.outbox, make_fulfillment(settings, pack), self.storage)
+        self.adapters = make_fulfillment(settings, pack, storages)
+        self.view = storages.get("sheets") if "sheets" in pack.fulfillment and self.storage.name != "sheets" else None
+        self.worker = FulfillmentWorker(self.outbox, self.adapters, self.storage, service_type=pack.service_type)
 
 
 def create_app() -> FastAPI:
@@ -101,7 +115,12 @@ def create_app() -> FastAPI:
     languages = supported([c.strip() for c in settings.menu_languages.split(",") if c.strip()]) if menu_mode else []
     llm = make_llm(settings)
     storages: Dict[str, Any] = {}
-    runtimes = {p.id: PackRuntime(settings, p, storages, languages) for p in packs}
+    # LLD §11: a durable outbox in Postgres whenever there is one (DATABASE_URL); memory only for local dev.
+    outbox = (PostgresOutbox(settings.database_url)
+              if settings.database_url and settings.storage_override != "memory" else None)
+    runtimes = {p.id: PackRuntime(settings, p, storages, languages, outbox) for p in packs}
+    if outbox is not None:
+        outbox.storage = storages.get("postgres")    # same database: booking + outbox row in one transaction
     sessions = make_session_store(settings.redis_url, settings.session_ttl_seconds)
     first = runtimes[packs[0].id]
     router = ServiceRouter(llm, packs, languages) if menu_mode else None
@@ -115,19 +134,25 @@ def create_app() -> FastAPI:
             start = getattr(storage, "start", None)
             if start:
                 await start()
+        if outbox is not None:
+            await outbox.start()               # after the Postgres store: it shares its pool
         for rt in runtimes.values():
-            choose = getattr(rt.storage, "configure_choices", None)
-            if choose:          # e.g. the status dropdown in the shop's Sheet
-                try:
-                    await choose(rt.pack.service_type, "status", rt.pack.statuses)
-                except Exception:
-                    log.warning("could not set the status dropdown for %s", rt.pack.id, exc_info=True)
+            for target in (rt.storage, rt.view):
+                choose = getattr(target, "configure_choices", None)
+                if choose:          # e.g. the status dropdown in the shop's Sheet (orders, and the bookings view)
+                    try:
+                        await choose(rt.pack.service_type, "status", rt.pack.statuses)
+                    except Exception:
+                        log.warning("could not set the status dropdown for %s", rt.pack.id, exc_info=True)
             rt.worker.start()
-        log.info("azhai ready: packs=%s menu=%s storage=%s sessions=%s", [p.id for p in packs], languages or "off",
-                 {p.id: runtimes[p.id].storage.name for p in packs}, sessions.name)
+        log.info("azhai ready: packs=%s menu=%s storage=%s outbox=%s sessions=%s", [p.id for p in packs],
+                 languages or "off", {p.id: runtimes[p.id].storage.name for p in packs},
+                 outbox.name if outbox else "memory", sessions.name)
         yield
         for rt in runtimes.values():
             await rt.worker.stop()
+        if outbox is not None:
+            await outbox.stop()
         for storage in storages.values():
             stop = getattr(storage, "stop", None)
             if stop:

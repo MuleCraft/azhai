@@ -80,15 +80,27 @@ class PostgresStorage:
             await self.pool.close()
             self.pool = None
 
-    async def create(self, rec: Dict[str, Any]) -> RecordRef:
+    @staticmethod
+    async def _insert(con: Any, rec: Dict[str, Any]) -> None:
         values = [rec.get(c) for c in COLUMNS]
         values[COLUMNS.index("payload")] = json.dumps(rec.get("payload") or {}, ensure_ascii=False)
         values[COLUMNS.index("created_at")] = _ts(rec.get("created_at")) or datetime.now().astimezone()
         values[COLUMNS.index("updated_at")] = _ts(rec.get("updated_at"))
         placeholders = ", ".join(f"${i}" + ("::jsonb" if c == "payload" else "") for i, c in enumerate(COLUMNS, 1))
-        await self.pool.execute(          # idempotent on request_id
+        await con.execute(                # idempotent on request_id
             f"INSERT INTO requests ({', '.join(COLUMNS)}) VALUES ({placeholders}) ON CONFLICT (request_id) DO NOTHING",
             *values)
+
+    async def create(self, rec: Dict[str, Any]) -> RecordRef:
+        await self._insert(self.pool, rec)
+        return RecordRef(rec["request_id"])
+
+    async def create_with_outbox(self, rec: Dict[str, Any], fulfillment_req: Dict[str, Any], outbox: Any) -> RecordRef:
+        """LLD §11: the request and its outbox row in ONE transaction (exactly-once fulfillment)."""
+        async with self.pool.acquire() as con:
+            async with con.transaction():
+                await self._insert(con, rec)
+                await outbox.enqueue(fulfillment_req, con=con)
         return RecordRef(rec["request_id"])
 
     async def get(self, request_id: str) -> Optional[Dict[str, Any]]:

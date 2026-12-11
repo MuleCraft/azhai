@@ -16,7 +16,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from .base import RecordRef
 
-BASE_COLUMNS = ["request_id", "ref", "created_at", "updated_at", "status", "caller", "locale", "external_ref"]
+BASE_COLUMNS = ["request_id", "ref", "created_at", "updated_at", "status", "caller", "locale", "external_ref", "tenant_id"]
 RAW = "raw_json"
 
 
@@ -48,6 +48,9 @@ class SheetTable:
             header = ws.row_values(1)
             if not header:
                 header = BASE_COLUMNS + [RAW]
+                ws.update([header], "A1")
+            elif any(c not in header for c in BASE_COLUMNS):     # a tab from an older version: add the new columns
+                header = header + [c for c in BASE_COLUMNS if c not in header]
                 ws.update([header], "A1")
             self.tabs[name], self.headers[name] = ws, header
         return self.tabs[name]
@@ -154,8 +157,12 @@ class SheetsStorage:
         if not tab:
             raise ValueError("Sheets query needs service_type (one tab per service)")
         out = []
+        tenant = spec.get("tenant_id")
         for row in await self._run(self.table.records, tab):
             rec = self._row_to_record(tab, row)
+            # LLD §13: tenant isolation. Rows written before the tenant column count as the default tenant.
+            if tenant and (rec.get("tenant_id") or "default") != tenant:
+                continue
             if spec.get("status") and rec["status"] != spec["status"]:
                 continue
             if spec.get("caller") and rec["caller"] != spec["caller"]:

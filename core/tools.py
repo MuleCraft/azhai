@@ -235,11 +235,14 @@ class ToolRuntime:
                "payload": dict(s.slots), "locale": s.locale, "created_at": now, "updated_at": None}
         if slot_key:
             rec["slot_key"] = slot_key
-        await self.storage.create(rec)
-        s.reserved.discard(slot_key)
         sms = self.pack.sms_for(s.locale, {**s.slots, "ref": ref})
-        await self.outbox.enqueue({**rec, "idempotency_key": rec["request_id"], "sms_text": sms,
-                                   "fulfillment": list(self.pack.fulfillment)})
+        job = {**rec, "idempotency_key": rec["request_id"], "sms_text": sms, "fulfillment": list(self.pack.fulfillment)}
+        if getattr(self.outbox, "storage", None) is self.storage and hasattr(self.storage, "create_with_outbox"):
+            await self.storage.create_with_outbox(rec, job, self.outbox)     # one transaction (LLD §11)
+        else:
+            await self.storage.create(rec)        # e.g. the Sheet row, then the outbox row right after
+            await self.outbox.enqueue(job)
+        s.reserved.discard(slot_key)
         s.refs.append(ref)
         s.slots = {}
         log.info("captured %s (%s)", ref, self.pack.service_type)
