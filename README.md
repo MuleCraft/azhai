@@ -35,7 +35,8 @@ Azhai (அழை, "to call") lets a local grocery, clinic or service shop run it
   the shop's Google Sheet by the `sheets` fulfillment adapter. Every Sheet tab has a `tenant_id` column and lookups
   only return that tenant's rows (LLD §13).
 - **Five services** as config on one engine: water cans, grocery (Sheets), mobile puncture repair (Sheets),
-  doctor (Postgres, one patient per slot) and car service/water wash (Postgres, sessions with room for 6 cars:
+  doctor (Postgres; the caller picks the general physician or a specialist, and each specialist has their own
+  calendar: `schedule.resource_slot` + `schedule.resources`) and car service/water wash (Postgres, sessions with room for 6 cars:
   `schedule.capacity`). Date details can have a booking window (`max_days_ahead`, e.g. grocery up to 3 days).
   All shop details are fictional demo data.
 

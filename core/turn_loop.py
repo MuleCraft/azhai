@@ -127,8 +127,12 @@ class Session:
                        "Tools take dates as YYYY-MM-DD.\n")
         if sc:
             now = sc.now()
-            prompt += SLOT_RULES + (f"Today is {now:%A, %d %B %Y}; the time now is {now:%H:%M}.\n"
-                                    f"Opening hours: {sc.describe()}. Appointments every {sc.slot_minutes} minutes.\n")
+            if sc.resource_slot:            # several calendars, e.g. one per specialist
+                hours = (f"Each {sc.resource_slot} has its own hours; ask for it before the date and pass it to "
+                         f"find_free_slots:\n{sc.describe_all()}\n")
+            else:
+                hours = f"Opening hours: {sc.describe()}. Appointments every {sc.slot_minutes} minutes.\n"
+            prompt += SLOT_RULES + f"Today is {now:%A, %d %B %Y}; the time now is {now:%H:%M}.\n" + hours
         if self.fixed_language:
             from .languages import LANGUAGES
             prompt += LANGUAGE_RULE.format(name=LANGUAGES.get(self.locale, {}).get("name", self.locale))

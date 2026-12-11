@@ -99,6 +99,14 @@ class Slot(BaseModel):
         return (v, None) if len(v) <= 300 else (None, f"{self.name} is too long")
 
 
+class Resource(BaseModel):
+    """One calendar inside a slot pack (a specialist, a bay, a stylist): its own hours and capacity."""
+    label: str = ""                                   # e.g. "Cardiology, Dr. Arjun Menon"
+    hours: Dict[str, List[str]] = {}
+    slot_minutes: Optional[int] = None                # default: the schedule's
+    capacity: Optional[int] = None                    # default: the schedule's
+
+
 class Schedule(BaseModel):
     """Opening hours of a slot pack (doctor, car service). Engine mechanics; the times are config."""
     timezone: str = "Asia/Kolkata"
@@ -109,6 +117,26 @@ class Schedule(BaseModel):
     hours: Dict[str, List[str]] = {}      # mon..sun -> ["10:00-13:00", "17:00-20:00"]; missing day = closed
     date_slot: str = "appointment_date"
     time_slot: str = "appointment_time"
+    # Several calendars in one pack: an enum slot (e.g. specialty) picks the resource.
+    resource_slot: Optional[str] = None
+    resources: Dict[str, Resource] = {}
+
+    def for_resource(self, name: Optional[str]) -> "Schedule":
+        """The schedule of one resource (hours, slot length, capacity); itself when there are none."""
+        if not self.resource_slot:
+            return self
+        r = self.resources[name]
+        return self.model_copy(update={"hours": r.hours or self.hours, "slot_minutes": r.slot_minutes or self.slot_minutes,
+                                       "capacity": r.capacity or self.capacity, "resource_slot": None, "resources": {}})
+
+    def default_resource(self) -> Optional[str]:
+        return next(iter(self.resources), None)
+
+    def describe_all(self) -> str:
+        if not self.resource_slot:
+            return self.describe()
+        return "\n".join(f"- {key} ({r.label}): {self.for_resource(key).describe(open_only=True)}"
+                         for key, r in self.resources.items())
 
     def now(self) -> datetime:
         return datetime.now(ZoneInfo(self.timezone))
@@ -156,8 +184,10 @@ class Schedule(BaseModel):
     def is_full(self, t: str, taken: Iterable[str]) -> bool:
         return Counter(taken)[t] >= self.capacity
 
-    def describe(self) -> str:
+    def describe(self, open_only: bool = False) -> str:
         names = dict(zip(DAYS, ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]))
+        if open_only:
+            return "; ".join(f"{names[d]} {' and '.join(self.hours[d])}" for d in DAYS if self.hours.get(d))
         return "; ".join(f"{names[d]} {' and '.join(self.hours[d])}" if self.hours.get(d) else f"{names[d]} closed"
                          for d in DAYS)
 
@@ -263,10 +293,20 @@ def _schedule_problems(pack: Pack) -> List[str]:
         problems.append("schedule: slot_minutes must be 5 to 480")
     if not 1 <= sc.capacity <= 100:
         problems.append("schedule: capacity must be 1 to 100")
-    for day, windows in sc.hours.items():
-        if day not in DAYS:
-            problems.append(f"schedule: unknown day {day} (use {', '.join(DAYS)})")
-        for w in windows or []:
-            if not _WINDOW.match(w) or w[:5] >= w[6:]:
-                problems.append(f"schedule: {day} window {w} must look like 10:00-13:00")
+    calendars = [("schedule", sc.hours)] + [(f"resource {k}", r.hours) for k, r in sc.resources.items()]
+    for where, hours in calendars:
+        for day, windows in hours.items():
+            if day not in DAYS:
+                problems.append(f"{where}: unknown day {day} (use {', '.join(DAYS)})")
+            for w in windows or []:
+                if not _WINDOW.match(w) or w[:5] >= w[6:]:
+                    problems.append(f"{where}: {day} window {w} must look like 10:00-13:00")
+    if sc.resource_slot:
+        slot = pack.slot(sc.resource_slot)
+        if slot is None or slot.type != "enum" or not slot.required:
+            problems.append(f"schedule: resource_slot {sc.resource_slot} must be a required enum slot")
+        elif set(slot.values or []) != set(sc.resources):
+            problems.append(f"schedule: the values of {sc.resource_slot} must match the resources exactly")
+    elif sc.resources:
+        problems.append("schedule: resources need a resource_slot")
     return problems

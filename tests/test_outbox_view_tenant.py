@@ -49,7 +49,7 @@ async def pg():
 async def book_doctor(store, outbox, n=1):
     rt = ToolRuntime(load_pack("doctor"), store, outbox, "clinic", clock=lambda: NOW)
     s = Session(f"CA{n}", "en-IN", rt.pack, caller=f"+9198000000{n:02d}")
-    await rt.run("collect_slots", {"patient_name": "Meena", "appointment_date": "2026-12-11",
+    await rt.run("collect_slots", {"patient_name": "Meena", "specialty": "general physician", "appointment_date": "2026-12-11",
                                    "appointment_time": f"{10 + n // 4:02d}:{(n % 4) * 15:02d}"}, s)
     return await rt.run("create_request", {"caller_confirmed": True}, s)
 
