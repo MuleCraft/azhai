@@ -100,3 +100,16 @@ def test_each_pack_declares_its_statuses():
     from core.packs import load_pack
     assert load_pack("water_can").statuses == ["In progress", "Completed"]
     assert load_pack("doctor").statuses[0] == "Booked"
+
+
+async def test_staff_corrections_in_the_sheet_win_over_raw_json(sheets):
+    store, ss = sheets
+    rec = record()
+    rec["payload"]["address"] = "5 Gandhi St"
+    await store.create(rec)
+    rows = ss.sheets["water_can"].rows
+    rows[1][rows[0].index("address")] = "12 Nehru Road, near the temple"      # staff fixed it by hand
+    rows[1][rows[0].index("customer_name")] = ""                              # a cleared cell keeps the saved value
+    [got] = await store.query({"service_type": "water_can", "caller": "+919800000001"})
+    assert got["payload"]["address"] == "12 Nehru Road, near the temple"
+    assert got["payload"]["customer_name"] == "லட்சுமி" and got["payload"]["quantity"] == 2

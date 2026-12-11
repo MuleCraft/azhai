@@ -120,7 +120,17 @@ class SheetsStorage:
     def _row_to_record(self, tab: str, row: Dict[str, Any]) -> Dict[str, Any]:
         rec = {k: (row.get(k) or None) for k in BASE_COLUMNS}
         rec["service_type"] = tab
-        rec["payload"] = json.loads(row.get(RAW) or "{}")
+        payload = json.loads(row.get(RAW) or "{}")
+        # The visible columns win over raw_json: the shop's staff correct details right in the Sheet
+        # (a new address, a spelling), and a returning caller should be offered the corrected value.
+        for key, value in row.items():
+            if key in BASE_COLUMNS or key == RAW or str(value).strip() == "":
+                continue
+            old = payload.get(key)
+            if isinstance(old, int) and not isinstance(old, bool) and str(value).strip().isdigit():
+                value = int(str(value).strip())
+            payload[key] = value
+        rec["payload"] = payload
         return rec
 
     async def get(self, request_id: str) -> Optional[Dict[str, Any]]:
