@@ -1,0 +1,33 @@
+# Fly.io deploy (LLD §3, §15). See DEPLOY.md. Secrets are set with `fly secrets set`, never here.
+app = "azhai-helpline"        # change to a unique name: it becomes https://<app>.fly.dev
+primary_region = "sin"        # Singapore, next to the Supabase database
+
+kill_signal = "SIGTERM"
+kill_timeout = 120            # seconds: let calls in progress finish on a deploy
+
+[env]
+  AZHAI_DEFAULT_LOCALE = "en-IN"
+  AZHAI_MENU_LANGUAGES = "ta-IN,en-IN"
+  AZHAI_PACK = "water_can,grocery,puncture,doctor,car_service"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "off"  # never sleep: judges must be able to call at any time
+  auto_start_machines = true
+  min_machines_running = 1
+  [http_service.concurrency]
+    type = "connections"      # one call = one WebSocket connection
+    soft_limit = 40
+    hard_limit = 60
+
+[[http_service.checks]]
+  grace_period = "20s"
+  interval = "30s"
+  method = "GET"
+  path = "/healthz"
+  timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

@@ -1,0 +1,86 @@
+id: doctor
+title: Doctor appointment
+service_type: doctor
+locales: [en-IN, ta-IN, hi-IN]
+
+greeting:
+  en-IN: "Hello, this is Arogya Family Clinic. I can book you with our general physician or a specialist. Which doctor would you like to see?"
+  ta-IN: "வணக்கம், இது ஆரோக்யா குடும்ப மருத்துவமனை. பொது மருத்துவர் அல்லது சிறப்பு மருத்துவரிடம் நேரம் பதிவு செய்யலாம். எந்த டாக்டரைப் பார்க்க வேண்டும்?"
+  hi-IN: "नमस्ते, यह आरोग्य फ़ैमिली क्लिनिक है। मैं जनरल फ़िज़िशियन या किसी विशेषज्ञ के साथ समय बुक कर सकती हूँ। आप किस डॉक्टर से मिलना चाहेंगे?"
+
+greeting_returning:
+  en-IN: "Hello, this is Arogya Family Clinic. Is the appointment for {{patient_name}} again?"
+  ta-IN: "வணக்கம், இது ஆரோக்யா குடும்ப மருத்துவமனை. இந்த முறையும் {{patient_name}} அவர்களுக்கா நேரம் வேண்டும்?"
+  hi-IN: "नमस्ते, यह आरोग्य फ़ैमिली क्लिनिक है। क्या इस बार भी {{patient_name}} के लिए समय चाहिए?"
+
+menu:
+  name: { en-IN: "a doctor appointment", ta-IN: "டாக்டர் அப்பாயின்ட்மென்ட்", hi-IN: "डॉक्टर से मिलने का समय" }
+  keywords: [doctor, appointment, clinic, hospital, cardiologist, heart doctor, ortho, orthopaedic, paediatrician, child doctor, skin doctor, gynaecologist,
+             டாக்டர், மருத்துவர், அப்பாயின்ட்மென்ட், கிளினிக், இதய டாக்டர், எலும்பு டாக்டர், குழந்தை டாக்டர், தோல் டாக்டர், डॉक्टर, क्लिनिक]
+  description: "book a visit with a doctor at the clinic: general physician or a specialist (heart, bones, children, women's health, skin)"
+
+# No symptoms or other health details are collected (CLAUDE.md: no health data in the demo).
+slots:
+  - { name: patient_name, prompt: "Who is the appointment for (patient's name)?", remember: true }
+  # Which doctor: each specialty has its own calendar (schedule.resources below).
+  - { name: specialty, prompt: "Which doctor: general physician, or a specialist (cardiology, orthopaedics, paediatrics, gynaecology, dermatology)?",
+      type: enum, values: [general physician, cardiology, orthopaedics, paediatrics, gynaecology, dermatology] }
+  - { name: appointment_date, prompt: "Which day?", type: date }
+  - { name: appointment_time, prompt: "What time?", type: time }
+
+# Slot booking: needs atomic reserve, so Postgres (the app refuses to start on Sheets).
+shape: slot
+# New bookings are "Booked"; clinic staff change it. "Cancelled" frees nothing yet (no re-booking of a slot).
+statuses: ["Booked", "Completed", "Cancelled"]
+ref_prefix: DR
+storage: postgres
+# LLD §10: Postgres is the record; the shop's Google Sheet gets a copy (a view) via the outbox.
+fulfillment: [sheets, owner, notify]
+
+schedule:
+  timezone: Asia/Kolkata
+  slot_minutes: 15
+  days_ahead: 14
+  min_notice_minutes: 30
+  hours:                       # the clinic is open; each specialist keeps their own hours below
+    mon: ["10:00-13:00", "17:00-20:00"]
+    tue: ["10:00-13:00", "17:00-20:00"]
+    wed: ["10:00-13:00", "17:00-20:00"]
+    thu: ["10:00-13:00", "17:00-20:00"]
+    fri: ["10:00-13:00", "17:00-20:00"]
+    sat: ["10:00-13:00"]
+    # sun: closed
+  # One calendar per specialty: a cardiology booking at 10:00 does not block orthopaedics at 10:00.
+  # The first one is the default for bookings made before specialties existed. Fictional doctors (demo data).
+  resource_slot: specialty
+  resources:
+    general physician:
+      label: "Dr. Kavitha Ramesh"
+      hours: { mon: ["10:00-13:00", "17:00-20:00"], tue: ["10:00-13:00", "17:00-20:00"], wed: ["10:00-13:00", "17:00-20:00"],
+               thu: ["10:00-13:00", "17:00-20:00"], fri: ["10:00-13:00", "17:00-20:00"], sat: ["10:00-13:00"] }
+    cardiology:
+      label: "Dr. Arjun Menon, heart specialist"
+      slot_minutes: 20
+      hours: { mon: ["17:00-20:00"], wed: ["17:00-20:00"], fri: ["17:00-20:00"] }
+    orthopaedics:
+      label: "Dr. Priya Sundaram, bones and joints"
+      slot_minutes: 20
+      hours: { tue: ["10:00-13:00"], thu: ["10:00-13:00"], sat: ["10:00-13:00"] }
+    paediatrics:
+      label: "Dr. Senthil Kumar, children's doctor"
+      hours: { mon: ["10:00-12:00"], tue: ["10:00-12:00"], wed: ["10:00-12:00"], thu: ["10:00-12:00"], fri: ["10:00-12:00"], sat: ["10:00-12:00"] }
+    gynaecology:
+      label: "Dr. Meena Lakshmanan, women's health"
+      slot_minutes: 20
+      hours: { tue: ["17:00-19:00"], thu: ["17:00-19:00"], sat: ["10:00-12:00"] }
+    dermatology:
+      label: "Dr. Farhan Ali, skin specialist"
+      hours: { wed: ["10:00-13:00"], sat: ["10:00-13:00"] }
+
+confirmation_sms:
+  en-IN: "Arogya Clinic: {{specialty}} appointment for {{patient_name}} on {{appointment_date}} at {{appointment_time}}. Ref {{ref}}. Please come 10 minutes early."
+  ta-IN: "ஆரோக்யா மருத்துவமனை: {{patient_name}} அவர்களுக்கு {{specialty}} நேரம் {{appointment_date}} அன்று {{appointment_time}} மணிக்கு. எண் {{ref}}. 10 நிமிடம் முன்னதாக வரவும்."
+  hi-IN: "आरोग्य क्लिनिक: {{patient_name}} का {{specialty}} समय {{appointment_date}} को {{appointment_time}} बजे। संख्या {{ref}}। कृपया 10 मिनट पहले आएँ।"
+
+# Alert to the shop/clinic (number from AZHAI_OWNER_PHONES, never in the repo). English, like the stored data.
+owner_sms: "New booking {{ref}}: {{patient_name}}, {{specialty}}, {{appointment_date}} {{appointment_time}}. Caller {{caller}}."

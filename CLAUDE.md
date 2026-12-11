@@ -121,9 +121,21 @@ That slice is also the hackathon demo and the callable judge number.
   through a **single serialized writer**.
 - Supabase/Postgres: use the **connection pooler** (Supavisor/PgBouncer), not direct
   connections — a voice app opens many short-lived ones.
+  With the transaction pooler, asyncpg needs `statement_cache_size=0` (set in the adapter).
 - Tamil/Hindi speech quality varies by STT model and TTS voice → **test each language
   on real calls early**; keep English as the reliable fallback. This is the single
   biggest quality risk.
+- Twilio's per-language defaults put **Tamil (ta-IN) speech recognition on Google
+  (`long` model)**, while `language="multi"` auto-detection requires Deepgram. Expect
+  `multi` not to cover Tamil. So the menu (core/menu.py) asks the caller to pick a language
+  (keypad or voice) and switches with a ConversationRelay `language` message; providers and
+  models per language are in core/languages.py (Google, `long`, default voices). Verify on a
+  real call, and that `text` messages with `lang` speak the opening in each language.
+- ConversationRelay `prompt` messages carry no recognition confidence, so "fall back to
+  English on low confidence" (US-6) has to be inferred (e.g. repeated misunderstandings).
+- On Windows, `zoneinfo` needs the `tzdata` package (no system time-zone database).
+- No Redis on a Windows dev PC: leave `REDIS_URL` empty (sessions in memory). Hosting uses Redis
+  (docker compose, or a managed Redis); the app refuses to start if `REDIS_URL` is set but unreachable.
 
 ---
 

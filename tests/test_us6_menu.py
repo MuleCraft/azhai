@@ -1,0 +1,192 @@
+"""US-6 + routing: one number. The caller picks Tamil or English (keypad or voice), then says what
+they need in their own words; services are not numbered, so there is no limit of 9."""
+import json
+import os
+
+os.environ["AZHAI_SKIP_SIGNATURE"] = "1"
+os.environ["PUBLIC_BASE_URL"] = "https://azhai.example.com"
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+import core.app as core_app  # noqa: E402
+from core.llm import EchoLLM  # noqa: E402
+from core.menu import CallMenu, pick  # noqa: E402
+from core.packs import load_pack  # noqa: E402
+from core.router import ServiceRouter, keyword_label, parse  # noqa: E402
+from tests.fakes import ScriptedLLM  # noqa: E402
+
+PACKS = [load_pack("water_can"), load_pack("doctor")]
+LANGS = ["ta-IN", "en-IN"]
+
+
+def router_says(label):
+    async def route(utterance):
+        return label
+    return route
+
+
+# ---- language step (keypad or voice; two options only)
+
+def test_opening_speaks_each_language_in_its_own_voice():
+    msgs = CallMenu(PACKS, LANGS).opening().messages
+    assert [m["lang"] for m in msgs] == ["ta-IN", "en-IN"]
+    assert "தமிழ்" in msgs[0]["token"] and "English" in msgs[1]["token"]
+
+
+def test_language_then_a_greeting_question_that_names_our_services():
+    m = CallMenu(PACKS, LANGS)
+    switch, ask = m.on_digit("1").messages
+    assert switch == {"type": "language", "ttsLanguage": "ta-IN", "transcriptionLanguage": "ta-IN"}
+    assert ask["token"] == "இன்று நான் உங்களுக்கு எப்படி உதவலாம்? எங்களிடம் தண்ணீர் கேன் மற்றும் டாக்டர் அப்பாயின்ட்மென்ட் சேவைகள் உள்ளன."
+    assert not any(ch.isdigit() for ch in ask["token"])
+
+
+async def test_language_by_voice():
+    m = CallMenu(PACKS, LANGS)
+    await m.on_speech("English please", router_says("unused"))
+    assert m.locale == "en-IN" and m.phase == "service"
+
+
+# ---- service step
+
+async def test_a_service_we_offer_continues_with_what_the_caller_said():
+    m = CallMenu(PACKS, LANGS)
+    m.on_digit("2")
+    step = await m.on_speech("I need 2 water cans to my house", router_says("water_can"))
+    assert step.pack.id == "water_can" and step.utterance == "I need 2 water cans to my house"
+    assert step.messages == []                  # no extra greeting: the service answers right away
+
+
+async def test_a_service_we_do_not_offer_lists_ours_by_name():
+    m = CallMenu(PACKS, LANGS)
+    m.on_digit("2")
+    step = await m.on_speech("I want a plumber", router_says("none"))
+    assert step.messages[0]["token"] == ("Sorry, we don't offer that. We can help with water can delivery "
+                                         "or a doctor appointment. Which one would you like?")
+    assert (await m.on_speech("the doctor one", router_says("doctor"))).pack.id == "doctor"
+
+
+async def test_tamil_unclear_then_english_fallback_then_polite_end():
+    m = CallMenu(PACKS, LANGS)
+    m.on_digit("1")
+    step = await m.on_speech("ம்ம்", router_says("unclear"))
+    assert step.messages[0]["token"].startswith("மன்னிக்கவும், சரியாகக் கேட்கவில்லை. எங்களிடம் தண்ணீர் கேன் அல்லது")
+    switch, line = (await m.on_speech("?", router_says("unclear"))).messages        # US-6: English fallback
+    assert switch == {"type": "language", "ttsLanguage": "en-IN", "transcriptionLanguage": "en-IN"}
+    assert line["token"].startswith("Sorry, I'm having trouble understanding. Let's continue in English. We can help")
+    assert m.locale == "en-IN"
+    step = await m.on_speech("?", router_says("unclear"))
+    assert step.end and step.messages[0]["token"].startswith("Sorry, I could not understand. Please call again.")
+
+
+async def test_no_english_fallback_when_english_is_not_offered():
+    m = CallMenu(PACKS, ["ta-IN", "hi-IN"])
+    m.on_digit("1")
+    await m.on_speech("?", router_says("unclear"))
+    step = await m.on_speech("?", router_says("unclear"))
+    assert m.locale == "ta-IN" and step.messages[0]["type"] == "text"
+
+
+async def test_keypad_numbers_are_not_used_for_services():
+    m = CallMenu(PACKS, LANGS)
+    m.on_digit("2")
+    step = m.on_digit("1")
+    assert step.pack is None and "We can help with" in step.messages[0]["token"]
+
+
+async def test_caller_can_ask_for_another_language_at_the_service_question():
+    m = CallMenu(PACKS, LANGS)
+    m.on_digit("1")
+    switch, ask = (await m.on_speech("English la pesunga", router_says("language:en-IN"))).messages
+    assert switch["ttsLanguage"] == "en-IN" and ask["token"] == "How can I help you today? We provide water can delivery and a doctor appointment."
+
+
+def test_menu_is_not_limited_to_nine_services():
+    many = [PACKS[0].model_copy(update={"id": f"svc{i}"}) for i in range(12)]
+    m = CallMenu(many, ["en-IN"])
+    assert m.offer().count(",") == 10 and m.question().count(",") == 10
+
+
+def test_one_language_or_one_service_skips_that_question():
+    assert CallMenu(PACKS, ["en-IN"]).opening().messages[0]["token"] == "Hello! How can I help you today? We provide water can delivery and a doctor appointment."
+    step = CallMenu(PACKS[:1], LANGS).on_digit("2")
+    assert step.pack.id == "water_can" and step.utterance is None
+
+
+# ---- router
+
+@pytest.mark.parametrize("said,label", [
+    ("two cans please", "water_can"), ("Can I see a doctor?", "doctor"), ("எனக்கு டாக்டர் பாக்கணும்", "doctor"),
+    ("தண்ணீர் கேன் வேணும்", "water_can"), ("english", "language:en-IN"), ("hello", "unclear"),
+])
+def test_keyword_fallback(said, label):
+    assert keyword_label(said, PACKS, LANGS) == label
+
+
+def test_model_answers_are_checked_against_a_closed_list():
+    assert parse(" Doctor.", PACKS, LANGS) == "doctor"
+    assert parse("language:en-in", PACKS, LANGS) == "language:en-IN"
+    assert parse("none", PACKS, LANGS) == "none"
+    assert parse("I think you want the doctor", PACKS, LANGS) is None
+    assert parse("language:fr-FR", PACKS, LANGS) is None
+
+
+async def test_router_uses_the_model_and_falls_back_to_keywords():
+    model = ScriptedLLM(["doctor"])
+    r = ServiceRouter(model, PACKS, LANGS)
+    assert await r.route("my child has fever, need to show") == "doctor"   # no keyword: the model knows
+    assert "- doctor:" in model.calls[0]["messages"][0]["content"] and model.calls[0]["tools"] == []
+    assert await ServiceRouter(EchoLLM(), PACKS, LANGS).route("two cans please") == "water_can"
+
+    class Broken:
+        async def stream_chat(self, messages, tools=None):
+            raise TimeoutError
+            yield  # pragma: no cover
+    assert await ServiceRouter(Broken(), PACKS, LANGS).route("doctor please") == "doctor"
+
+
+# ---- over the WebSocket, with both packs on one number
+
+@pytest.fixture
+def app(monkeypatch):
+    monkeypatch.setenv("AZHAI_PACK", "water_can,doctor")
+    monkeypatch.setenv("AZHAI_STORAGE", "memory")
+    llm = ScriptedLLM(["water_can"], ["சரி, 2 கேன். ஆர்டர் எந்த பெயரில்?"])
+    monkeypatch.setattr(core_app, "make_llm", lambda settings: llm)
+    a = core_app.create_app()
+    a.state.llm = llm
+    return a
+
+
+def test_twiml_sets_up_both_languages_and_the_keypad(app):
+    xml = TestClient(app).post("/voice").text
+    assert 'language="ta-IN" dtmfDetection="true"' in xml and "welcomeGreeting" not in xml
+    assert '<Language code="ta-IN" ttsProvider="Google" transcriptionProvider="Google" speechModel="long" />' in xml
+
+
+def test_full_call_goes_straight_into_the_service_with_the_callers_words(app):
+    with TestClient(app) as client, client.websocket_connect("/ws") as ws:
+        ws.send_text(json.dumps({"type": "setup", "callSid": "CA1", "from": "+919800000001"}))
+        assert [json.loads(ws.receive_text())["lang"] for _ in range(2)] == ["ta-IN", "en-IN"]
+        ws.send_text(json.dumps({"type": "dtmf", "digit": "1"}))
+        assert json.loads(ws.receive_text())["type"] == "language"
+        assert json.loads(ws.receive_text())["token"] == "இன்று நான் உங்களுக்கு எப்படி உதவலாம்? எங்களிடம் தண்ணீர் கேன் மற்றும் டாக்டர் அப்பாயின்ட்மென்ட் சேவைகள் உள்ளன."
+        ws.send_text(json.dumps({"type": "prompt", "voicePrompt": "2 தண்ணீர் கேன் வேணும்", "last": True}))
+        assert json.loads(ws.receive_text())["token"] == "சரி, 2 கேன். ஆர்டர் எந்த பெயரில்?"
+    pack_call = app.state.llm.calls[1]
+    assert "collect_slots" in pack_call["tools"] and "find_free_slots" not in pack_call["tools"]
+    assert "Call language: Tamil" in pack_call["messages"][0]["content"]
+    assert pack_call["messages"][-1] == {"role": "user", "content": "2 தண்ணீர் கேன் வேணும்"}
+
+
+def test_unknown_menu_language_fails_at_startup(monkeypatch):
+    monkeypatch.setenv("AZHAI_PACK", "water_can,doctor")
+    monkeypatch.setenv("AZHAI_STORAGE", "memory")
+    monkeypatch.setenv("AZHAI_MENU_LANGUAGES", "ta-IN,fr-FR")
+    with pytest.raises(RuntimeError, match="unsupported menu language"):
+        core_app.create_app()
+
+
+def test_pick_still_reads_spoken_numbers_for_the_language_step():
+    assert pick("rendu", [["tamil"], ["english"]]) == 1 and pick("rendu", [["tamil"], ["english"]], numbers=False) is None

@@ -1,0 +1,15 @@
+# Keep secrets and local clutter out of the image and the build context.
+.env
+.env.*
+!.env.example
+*.json
+.venv/
+.git/
+.github/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+tests/
+scripts/

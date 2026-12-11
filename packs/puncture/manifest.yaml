@@ -1,0 +1,42 @@
+id: puncture
+title: Mobile puncture repair
+service_type: puncture
+locales: [en-IN, ta-IN, hi-IN]
+
+greeting:
+  en-IN: "Hello, this is Speedy Puncture Service. We can send a mechanic to your vehicle. What vehicle is it?"
+  ta-IN: "வணக்கம், இது ஸ்பீடி பஞ்சர் சர்வீஸ். உங்கள் வண்டி இருக்கும் இடத்துக்கே மெக்கானிக்கை அனுப்புவோம். என்ன வண்டி?"
+  hi-IN: "नमस्ते, यह स्पीडी पंचर सर्विस है। हम मैकेनिक को आपकी गाड़ी तक भेज सकते हैं। कौन सी गाड़ी है?"
+
+greeting_returning:
+  en-IN: "Hello {{customer_name}}, this is Speedy Puncture Service. Where is your vehicle now?"
+  ta-IN: "வணக்கம் {{customer_name}}, இது ஸ்பீடி பஞ்சர் சர்வீஸ். உங்கள் வண்டி இப்போது எங்கே இருக்கிறது?"
+  hi-IN: "नमस्ते {{customer_name}}, यह स्पीडी पंचर सर्विस है। आपकी गाड़ी अभी कहाँ है?"
+
+statuses: ["In progress", "Completed"]
+
+menu:
+  name: { en-IN: "puncture repair", ta-IN: "பஞ்சர் சர்வீஸ்", hi-IN: "पंचर रिपेयर" }
+  keywords: [puncture, flat tyre, flat tire, tyre, tube, punchar, பஞ்சர், டயர், டியூப், पंचर, टायर]
+  description: "a mechanic comes to the vehicle to fix a flat tyre (bike, scooter, auto or car)"
+
+slots:
+  - { name: customer_name, prompt: "What is your name?", remember: true }
+  - { name: vehicle_type, prompt: "Is it a bike, scooter, auto or car?", type: enum, values: [bike, scooter, auto, car] }
+  # Not remembered: the vehicle is somewhere new each time.
+  - { name: location, prompt: "Where exactly is the vehicle now, with a landmark?" }
+  - { name: when, prompt: "Do you need the mechanic now, or later today?", type: enum, values: [now, later_today] }
+  - { name: notes, prompt: "Anything else, like tubeless tyre or front or back wheel?", required: false }
+
+shape: order
+ref_prefix: PS
+storage: sheets
+fulfillment: [owner, notify]
+
+confirmation_sms:
+  en-IN: "Speedy Puncture: request {{ref}} for your {{vehicle_type}} at {{location}}. The mechanic will call you before coming."
+  ta-IN: "ஸ்பீடி பஞ்சர்: உங்கள் {{vehicle_type}}, {{location}}. எண் {{ref}}. வருவதற்கு முன் மெக்கானிக் அழைப்பார்."
+  hi-IN: "स्पीडी पंचर: आपकी {{vehicle_type}}, {{location}}। संख्या {{ref}}। आने से पहले मैकेनिक कॉल करेंगे।"
+
+# Alert to the shop/clinic (number from AZHAI_OWNER_PHONES, never in the repo). English, like the stored data.
+owner_sms: "New puncture request {{ref}}: {{vehicle_type}} at {{location}}, needed {{when}}. {{customer_name}}, caller {{caller}}. Notes: {{notes}}"

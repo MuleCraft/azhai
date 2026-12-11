@@ -13,8 +13,11 @@ class Settings:
     # Dev/test only. Never enable in production.
     skip_signature: bool = field(default_factory=lambda: os.getenv("AZHAI_SKIP_SIGNATURE") == "1")
 
+    # One pack, or several comma-separated: then callers get a language + service menu (US-6).
     pack: str = field(default_factory=lambda: os.getenv("AZHAI_PACK", "water_can"))
+    menu_languages: str = field(default_factory=lambda: os.getenv("AZHAI_MENU_LANGUAGES", "ta-IN,en-IN"))
     default_locale: str = field(default_factory=lambda: os.getenv("AZHAI_DEFAULT_LOCALE", "en-IN"))
+    tenant_id: str = field(default_factory=lambda: os.getenv("AZHAI_TENANT", "default"))
 
     # BYO LLM: any OpenAI-compatible endpoint (OpenAI, Ollama, vLLM, gateways).
     # With no key/base URL set, an echo LLM is used so the call path runs offline.
@@ -24,6 +27,38 @@ class Settings:
 
     stt_provider: str = field(default_factory=lambda: os.getenv("STT_PROVIDER", "Deepgram"))
     tts_provider: str = field(default_factory=lambda: os.getenv("TTS_PROVIDER", "Google"))
+
+    # Storage (US-4). Empty = use the pack's binding. "memory" = local dev only, no Google needed.
+    storage_override: str = field(default_factory=lambda: os.getenv("AZHAI_STORAGE", ""))
+    google_sheet_id: str = field(default_factory=lambda: os.getenv("GOOGLE_SHEET_ID", ""))
+    # Path to a service-account JSON file, or the JSON itself.
+    google_service_account: str = field(default_factory=lambda: os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON", ""))
+
+    # Shop price lists kept in a Sheet tab (e.g. grocery_catalogue): seconds between re-reads.
+    catalogue_refresh_seconds: float = field(default_factory=lambda: float(os.getenv("AZHAI_CATALOGUE_REFRESH", "60")))
+
+    # Postgres (slot packs: doctor, car service). Supabase: use the pooler connection string.
+    database_url: str = field(default_factory=lambda: os.getenv("DATABASE_URL", ""))
+
+    # SMS confirmation (US-5). With SMS_ENABLED=0 the SMS text is only logged.
+    twilio_account_sid: str = field(default_factory=lambda: os.getenv("TWILIO_ACCOUNT_SID", ""))
+    twilio_phone_number: str = field(default_factory=lambda: os.getenv("TWILIO_PHONE_NUMBER", ""))
+    sms_enabled: bool = field(default_factory=lambda: os.getenv("SMS_ENABLED") == "1")
+    # New-request alerts to the shop/clinic: "water_can=+9198...,doctor=+9197...,*=+9196...".
+    owner_phones: str = field(default_factory=lambda: os.getenv("AZHAI_OWNER_PHONES", ""))
+
+    # Save names and addresses in English (Latin letters) whatever language the caller speaks,
+    # so the shop can read every order. 0 keeps the caller's own script.
+    store_english: bool = field(default_factory=lambda: os.getenv("AZHAI_STORE_ENGLISH", "1") != "0")
+
+    # US-7 silence: seconds the caller has to answer after the agent finishes speaking (0 = off),
+    # and how many "Are you still there?" reprompts before a polite goodbye.
+    silence_seconds: float = field(default_factory=lambda: float(os.getenv("AZHAI_SILENCE_SECONDS", "8")))
+    silence_reprompts: int = field(default_factory=lambda: int(os.getenv("AZHAI_SILENCE_REPROMPTS", "2")))
+
+    # US-1 / LLD §4: per-call session state in Redis (empty = in memory, one worker only).
+    redis_url: str = field(default_factory=lambda: os.getenv("REDIS_URL", ""))
+    session_ttl_seconds: int = field(default_factory=lambda: int(os.getenv("AZHAI_SESSION_TTL", "3600")))
 
 
 def get_settings() -> Settings:

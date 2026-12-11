@@ -1,0 +1,146 @@
+"""Grocery, mobile puncture and car service/wash: three more services as config on the same engine."""
+import asyncio
+import os
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+os.environ["AZHAI_SKIP_SIGNATURE"] = "1"
+
+import pytest  # noqa: E402
+
+from adapters.storage.memory import MemoryStorage  # noqa: E402
+from core.menu import CallMenu  # noqa: E402
+from core.outbox import Outbox  # noqa: E402
+from core.packs import load_pack  # noqa: E402
+from core.router import keyword_label  # noqa: E402
+from core.tools import ToolRuntime  # noqa: E402
+from core.turn_loop import Session  # noqa: E402
+
+ALL = ["water_can", "grocery", "puncture", "doctor", "car_service"]
+PACKS = [load_pack(p) for p in ALL]
+NOW = datetime(2026, 12, 10, 8, 0, tzinfo=ZoneInfo("Asia/Kolkata"))      # Thursday morning
+
+
+def test_all_five_services_load_with_menu_names_in_every_language():
+    for p in PACKS:
+        assert p.menu and all(p.menu.name.get(loc) for loc in ("en-IN", "ta-IN", "hi-IN")), p.id
+        assert p.greeting_returning and p.statuses
+
+
+@pytest.mark.parametrize("said,service", [
+    ("I need 2 water cans", "water_can"), ("5 kg rice and 1 litre oil", "grocery"),
+    ("my bike has a flat tyre", "puncture"), ("எனக்கு பஞ்சர் ஆயிடுச்சு", "puncture"),
+    ("water wash for my car", "car_service"), ("கார் சர்வீஸ் பண்ணனும்", "car_service"),
+    ("I want to see a doctor", "doctor"), ("மளிகை சாமான் வேணும்", "grocery"),
+])
+def test_keyword_routing_across_five_services(said, service):
+    assert keyword_label(said, PACKS, ["ta-IN", "en-IN"]) == service
+
+
+def test_service_list_names_all_five():
+    q = CallMenu(PACKS, ["en-IN"]).question()
+    assert q == ("How can I help you today? We provide water can delivery, grocery delivery, puncture repair, "
+                 "a doctor appointment and car service or water wash.")
+
+
+# ---- grocery
+
+async def test_grocery_delivery_date_is_today_to_three_days_ahead():
+    rt = ToolRuntime(load_pack("grocery"), MemoryStorage(), Outbox(), "t1")
+    s = Session("CA", "en-IN", rt.pack, caller="+919800000001")
+    today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    for bad in (today - timedelta(days=1), today + timedelta(days=4)):
+        r = await rt.run("collect_slots", {"delivery_date": bad.isoformat()}, s)
+        assert not r["ok"] and "up to 3 days ahead" in r["problems"][0]
+    r = await rt.run("collect_slots", {"customer_name": "Kavitha",
+                                       "address": "7 Anna Nagar", "delivery_date": (today + timedelta(days=1)).isoformat(),
+                                       "delivery_slot": "Evening"}, s)
+    assert r["ok"] and s.slots["delivery_slot"] == "evening"
+    r = await rt.run("price_order", {"items": [{"item": "Ponni raw rice", "size": "5 kg", "quantity": 1},
+                                               {"item": "Milk", "size": "500 ml", "quantity": 2}]}, s)
+    assert r["ok"] and r["missing"] == []
+    assert (await rt.run("create_request", {"caller_confirmed": True}, s))["reference"].startswith("GR")
+    assert "Ponni raw rice 5 kg x1 Rs300" in rt.outbox.items[0]["req"]["sms_text"]
+
+
+def test_order_services_with_a_date_get_todays_date_in_the_prompt():
+    assert "Today is" in Session("CA", "en-IN", load_pack("grocery")).history[0]["content"]
+    assert "Today is" not in Session("CA", "en-IN", load_pack("water_can")).history[0]["content"]
+
+
+# ---- puncture
+
+async def test_puncture_request_and_the_road_safety_rule():
+    rt = ToolRuntime(load_pack("puncture"), MemoryStorage(), Outbox(), "t1")
+    s = Session("CA", "ta-IN", rt.pack, caller="+919800000002")
+    r = await rt.run("collect_slots", {"customer_name": "Ravi", "vehicle_type": "Scooter",
+                                       "location": "Near Thendral Nagar bus stop", "when": "now"}, s)
+    assert r["ok"] and r["missing"] == []
+    assert (await rt.run("create_request", {"caller_confirmed": True}, s))["reference"].startswith("PS")
+    assert "call 112" in rt.pack.system_prompt
+    assert [sl.name for sl in rt.pack.slots if sl.remember] == ["customer_name"]       # location changes each time
+
+
+# ---- car service: sessions with room for 6 cars
+
+def car_runtime(storage=None):
+    return ToolRuntime(load_pack("car_service"), storage or MemoryStorage(), Outbox(), "garage", clock=lambda: NOW)
+
+
+async def book_car(rt, n, time="09:00", day="2026-12-11"):
+    s = Session(f"CA{n}", "en-IN", rt.pack, caller=f"+91980000{n:04d}")
+    r = await rt.run("collect_slots", {"customer_name": f"C{n}", "car_model": "Maruti Swift", "service_kind": "water_wash",
+                                       "appointment_date": day, "appointment_time": time}, s)
+    if not r["ok"]:
+        return r
+    return await rt.run("create_request", {"caller_confirmed": True}, s)
+
+
+async def test_a_session_takes_six_cars_then_offers_the_other_session():
+    rt = car_runtime()
+    for n in range(6):
+        assert (await book_car(rt, n))["ok"]
+    seventh = await book_car(rt, 6)
+    assert not seventh["ok"] and "already booked" in seventh["problems"][0]
+    assert seventh["nearest_free_times"] == ["14:00"]
+    free = await rt.run("find_free_slots", {"date": "2026-12-11"}, Session("CA", "en-IN", rt.pack))
+    assert free["free_times"] == ["14:00"]
+
+
+async def test_ten_cars_racing_for_six_places_never_overbook():
+    rt = car_runtime()
+    sessions = []
+    for n in range(10):
+        s = Session(f"CA{n}", "en-IN", rt.pack, caller=f"+91980000{n:04d}")
+        assert (await rt.run("collect_slots", {"customer_name": f"C{n}", "car_model": "Swift", "service_kind": "both",
+                                               "appointment_date": "2026-12-11", "appointment_time": "14:00"}, s))["ok"]
+        sessions.append(s)
+    results = await asyncio.gather(*[rt.run("create_request", {"caller_confirmed": True}, s) for s in sessions])
+    assert sum(r["ok"] for r in results) == 6 and len(rt.storage.rows) == 6
+
+
+async def test_garage_is_closed_on_sunday_and_sessions_only():
+    rt = car_runtime()
+    s = Session("CA", "en-IN", rt.pack)
+    r = await rt.run("collect_slots", {"appointment_date": "2026-12-13"}, s)
+    assert not r["ok"] and "closed on Sundays" in r["problems"][0]
+    r = await rt.run("collect_slots", {"appointment_date": "2026-12-11", "appointment_time": "10:30"}, s)
+    assert not r["ok"] and "no appointment starts at 10:30" in r["problems"][0]
+
+
+PG_URL = os.getenv("AZHAI_TEST_DATABASE_URL")
+
+
+@pytest.mark.skipif(not PG_URL, reason="set AZHAI_TEST_DATABASE_URL to run Postgres tests")
+async def test_postgres_capacity_race():
+    from adapters.storage.postgres import PostgresStorage
+    store = PostgresStorage(PG_URL)
+    await store.start()
+    await store.pool.execute("TRUNCATE requests, slot_reservations")
+    try:
+        rt = car_runtime(store)
+        results = await asyncio.gather(*[book_car(rt, n, "14:00") for n in range(10)])
+        assert sum(r["ok"] for r in results) == 6
+        assert await store.pool.fetchval("SELECT count(*) FROM slot_reservations") == 6
+    finally:
+        await store.stop()
