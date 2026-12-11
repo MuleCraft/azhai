@@ -19,8 +19,10 @@ from adapters.storage.sheets import SheetsStorage
 from .config import Settings, get_settings
 from .languages import supported, twiml_language_elements
 from .llm import make_llm
-from .menu import CallMenu, Step
+from .languages import switch_message
+from .menu import FALLBACK_AFTER, FALLBACK_LOCALE, CallMenu, Step
 from .router import ServiceRouter
+from .sessions import make_session_store
 from . import silence
 from .outbox import FulfillmentWorker, Outbox
 from .packs import Pack, load_pack
@@ -73,7 +75,8 @@ def pack_ids(settings: Settings) -> List[str]:
 class PackRuntime:
     """Everything one pack needs at call time: its storage, outbox, tools and fulfillment worker."""
 
-    def __init__(self, settings: Settings, pack: Pack, storages: Dict[str, Any]) -> None:
+    def __init__(self, settings: Settings, pack: Pack, storages: Dict[str, Any],
+                 languages: Optional[List[str]] = None) -> None:
         kind = settings.storage_override or pack.storage
         if kind not in storages:                         # packs bound to the same store share one instance
             storages[kind] = make_storage(settings, pack)
@@ -82,7 +85,7 @@ class PackRuntime:
             raise RuntimeError(f"pack {pack.id} needs atomic reserve; '{self.storage.name}' storage cannot provide it")
         self.outbox = Outbox()
         self.tools = ToolRuntime(pack, self.storage, self.outbox, settings.tenant_id,
-                                 store_english=settings.store_english)
+                                 store_english=settings.store_english, languages=languages)
         self.worker = FulfillmentWorker(self.outbox, make_fulfillment(settings, pack), self.storage)
 
 
@@ -98,12 +101,16 @@ def create_app() -> FastAPI:
     languages = supported([c.strip() for c in settings.menu_languages.split(",") if c.strip()]) if menu_mode else []
     llm = make_llm(settings)
     storages: Dict[str, Any] = {}
-    runtimes = {p.id: PackRuntime(settings, p, storages) for p in packs}
+    runtimes = {p.id: PackRuntime(settings, p, storages, languages) for p in packs}
+    sessions = make_session_store(settings.redis_url, settings.session_ttl_seconds)
     first = runtimes[packs[0].id]
     router = ServiceRouter(llm, packs, languages) if menu_mode else None
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        start_sessions = getattr(sessions, "start", None)
+        if start_sessions:
+            await start_sessions()             # fail fast if REDIS_URL is set but unreachable
         for storage in storages.values():
             start = getattr(storage, "start", None)
             if start:
@@ -116,8 +123,8 @@ def create_app() -> FastAPI:
                 except Exception:
                     log.warning("could not set the status dropdown for %s", rt.pack.id, exc_info=True)
             rt.worker.start()
-        log.info("azhai ready: packs=%s menu=%s storage=%s", [p.id for p in packs], languages or "off",
-                 {p.id: runtimes[p.id].storage.name for p in packs})
+        log.info("azhai ready: packs=%s menu=%s storage=%s sessions=%s", [p.id for p in packs], languages or "off",
+                 {p.id: runtimes[p.id].storage.name for p in packs}, sessions.name)
         yield
         for rt in runtimes.values():
             await rt.worker.stop()
@@ -125,10 +132,14 @@ def create_app() -> FastAPI:
             stop = getattr(storage, "stop", None)
             if stop:
                 await stop()
+        stop_sessions = getattr(sessions, "stop", None)
+        if stop_sessions:
+            await stop_sessions()
 
     app = FastAPI(title="Azhai", version="0.1.0", lifespan=lifespan)
     app.state.storage, app.state.outbox, app.state.worker = first.storage, first.outbox, first.worker
     app.state.runtimes = runtimes
+    app.state.sessions = sessions
 
     async def last_locale(caller: Optional[str]) -> Optional[str]:
         """Language of this caller's most recent request in any service (returning callers skip that question)."""
@@ -179,6 +190,32 @@ def create_app() -> FastAPI:
         async def send(msg: dict) -> None:
             await websocket.send_text(json.dumps(msg, ensure_ascii=False))
 
+        async def save() -> None:
+            """US-1: the call's state lives in the session store after every step, not only in this worker."""
+            if not call.get("sid"):
+                return
+            state = {"tenant_id": settings.tenant_id, "caller": call.get("from"),
+                     "menu": menu.to_state() if menu else None,
+                     "session": session.to_state() if session else None}
+            try:
+                await sessions.save(call["sid"], state)
+            except Exception:
+                log.warning("could not save the call session", exc_info=True)
+
+        async def resume(state: Dict[str, Any]) -> bool:
+            """Continue a call another worker (or this one before a restart) was handling."""
+            nonlocal session, runtime, menu
+            saved = state.get("session")
+            if saved and saved.get("pack") in runtimes:
+                runtime = runtimes[saved["pack"]]
+                session = Session.from_state(saved, runtime.pack)
+            if state.get("menu") and menu_mode:
+                menu = CallMenu.from_state(state["menu"], packs, languages)
+            if session or menu:
+                log.info("call sid=%s resumed from the session store", call["sid"])
+                return True
+            return False
+
         def locale() -> str:
             return session.locale if session else (menu.locale if menu else settings.default_locale)
 
@@ -225,6 +262,7 @@ def create_app() -> FastAPI:
 
         async def turn_then_listen(utterance: str) -> None:
             await run_turn(session, utterance, llm, send, runtime.tools)
+            await save()
             arm(silence.last_assistant_text(session.history))
 
         async def start_turn(utterance: str) -> None:
@@ -232,11 +270,23 @@ def create_app() -> FastAPI:
             if turn and not turn.done():
                 turn.cancel()
             if not utterance.strip():            # Twilio heard noise but no words: ask again, no model call
-                line = silence.text(session.locale, "repeat")
+                session.misunderstood += 1
+                if (session.misunderstood >= FALLBACK_AFTER and session.fixed_language
+                        and session.locale != FALLBACK_LOCALE and FALLBACK_LOCALE in languages):
+                    # US-6: recognition keeps failing in this language -> English, the reliable fallback
+                    session.set_language(FALLBACK_LOCALE)
+                    await send(switch_message(FALLBACK_LOCALE))
+                    line = "Sorry, I'm having trouble understanding. Let's continue in English. Could you say that again?"
+                    session.misunderstood = 0
+                    log.info("call sid=%s fell back to English", call.get("sid"))
+                else:
+                    line = silence.text(session.locale, "repeat")
                 session.history.append({"role": "assistant", "content": line})
                 await send({"type": "text", "token": line, "last": True})
+                await save()
                 arm(line)
                 return
+            session.misunderstood = 0
             turn = asyncio.create_task(turn_then_listen(utterance))
 
         async def apply(step: Step) -> None:
@@ -260,6 +310,7 @@ def create_app() -> FastAPI:
                     arm(greeting)
             elif step.messages and not step.end:
                 arm(" ".join(m.get("token", "") for m in step.messages))
+            await save()
             if step.end:
                 quiet["over"] = True
                 await asyncio.sleep(speak_seconds(" ".join(m.get("token", "") for m in step.messages)))
@@ -272,7 +323,11 @@ def create_app() -> FastAPI:
                 if kind == "setup":
                     call = {"sid": msg.get("callSid", ""), "from": msg.get("from")}
                     log.info("call started sid=%s", call["sid"])
-                    if menu_mode:
+                    saved = await sessions.load(call["sid"]) if call["sid"] else None
+                    if saved and await resume(saved):
+                        await save()
+                        arm(silence.last_assistant_text(session.history) if session else "")
+                    elif menu_mode:
                         menu = CallMenu(packs, languages, returning_locale=await last_locale(call["from"]))
                         await apply(menu.opening())
                     else:
@@ -283,6 +338,7 @@ def create_app() -> FastAPI:
                         # The welcome greeting is spoken by Twilio; let the model know it already happened.
                         session.history.append({"role": "assistant", "content": packs[0].greeting_for(
                             settings.default_locale, recalled.get("known"))})
+                        await save()
                         arm(session.history[-1]["content"])
                 elif kind == "dtmf" and menu and session is None:
                     disarm(caller_spoke=True)

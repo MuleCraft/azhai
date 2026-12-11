@@ -40,18 +40,25 @@ def _obj(props: Dict[str, Any], required: List[str]) -> Dict[str, Any]:
 
 class ToolRuntime:
     def __init__(self, pack: Pack, storage: Any, outbox: Any, tenant_id: str,
-                 clock: Optional[Callable[[], datetime]] = None, store_english: bool = True) -> None:
+                 clock: Optional[Callable[[], datetime]] = None, store_english: bool = True,
+                 languages: Optional[List[str]] = None) -> None:
         self.pack, self.storage, self.outbox, self.tenant_id = pack, storage, outbox, tenant_id
         self.store_english = store_english
+        self.languages = list(languages or [])        # call languages it may switch between (menu mode)
         self.sched = pack.schedule if pack.shape == "slot" else None
         self.clock = clock or (self.sched.now if self.sched else (lambda: datetime.now(timezone.utc)))
 
     def definitions(self) -> List[Dict[str, Any]]:
         p = self.pack
-        slot_tools = [] if not self.sched else [
+        language_tools = [] if len(self.languages) < 2 else [
+            {"name": "switch_language",
+             "description": "Switch the call (voice and speech recognition) to another language: when the caller "
+                            "asks for it, or to en-IN when you still cannot understand them after two repeats.",
+             "parameters": _obj({"locale": {"type": "string", "enum": self.languages}}, ["locale"])}]
+        slot_tools = language_tools + ([] if not self.sched else [
             {"name": "find_free_slots",
              "description": "List the free appointment times on a date. Call it before offering times.",
-             "parameters": _obj({"date": {"type": "string", "description": "YYYY-MM-DD"}}, ["date"])}]
+             "parameters": _obj({"date": {"type": "string", "description": "YYYY-MM-DD"}}, ["date"])}])
         return slot_tools + [
             {"name": "collect_slots",
              "description": f"Save the details the caller just gave for the {p.title.lower()}. Include only details "
@@ -248,6 +255,18 @@ class ToolRuntime:
             return {"ok": False, "message": "no matching request from this phone number"}
         return {"ok": True, "requests": [{"reference": r.get("ref"), "status": r.get("status"),
                                           "details": r.get("payload")} for r in rows]}
+
+    async def _t_switch_language(self, args: Dict[str, Any], s: "Session") -> Dict[str, Any]:
+        from .languages import LANGUAGES, switch_message
+        locale = args.get("locale")
+        if locale not in self.languages:
+            return {"ok": False, "error": f"this line speaks only {', '.join(self.languages)}"}
+        if locale != s.locale:
+            s.control.append(switch_message(locale))
+            s.set_language(locale)
+            log.info("call switched to %s", locale)
+        return {"ok": True, "now_speaking": LANGUAGES[locale]["name"],
+                "note": "continue the conversation in this language from your next sentence"}
 
     async def _t_end_call(self, args: Dict[str, Any], s: "Session") -> Dict[str, Any]:
         reason = args.get("reason") or "completed"

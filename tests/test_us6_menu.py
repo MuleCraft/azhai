@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import core.app as core_app  # noqa: E402
 from core.llm import EchoLLM  # noqa: E402
-from core.menu import MAX_MISSES, CallMenu, pick  # noqa: E402
+from core.menu import CallMenu, pick  # noqa: E402
 from core.packs import load_pack  # noqa: E402
 from core.router import ServiceRouter, keyword_label, parse  # noqa: E402
 from tests.fakes import ScriptedLLM  # noqa: E402
@@ -67,15 +67,25 @@ async def test_a_service_we_do_not_offer_lists_ours_by_name():
     assert (await m.on_speech("the doctor one", router_says("doctor"))).pack.id == "doctor"
 
 
-async def test_tamil_list_and_unclear_answers_end_politely():
+async def test_tamil_unclear_then_english_fallback_then_polite_end():
     m = CallMenu(PACKS, LANGS)
     m.on_digit("1")
     step = await m.on_speech("ம்ம்", router_says("unclear"))
     assert step.messages[0]["token"].startswith("மன்னிக்கவும், சரியாகக் கேட்கவில்லை. எங்களிடம் தண்ணீர் கேன் அல்லது")
-    for _ in range(MAX_MISSES - 2):
-        assert not (await m.on_speech("?", router_says("unclear"))).end
+    switch, line = (await m.on_speech("?", router_says("unclear"))).messages        # US-6: English fallback
+    assert switch == {"type": "language", "ttsLanguage": "en-IN", "transcriptionLanguage": "en-IN"}
+    assert line["token"].startswith("Sorry, I'm having trouble understanding. Let's continue in English. We can help")
+    assert m.locale == "en-IN"
     step = await m.on_speech("?", router_says("unclear"))
-    assert step.end and "மீண்டும் அழைக்கவும்" in step.messages[0]["token"]
+    assert step.end and step.messages[0]["token"].startswith("Sorry, I could not understand. Please call again.")
+
+
+async def test_no_english_fallback_when_english_is_not_offered():
+    m = CallMenu(PACKS, ["ta-IN", "hi-IN"])
+    m.on_digit("1")
+    await m.on_speech("?", router_says("unclear"))
+    step = await m.on_speech("?", router_says("unclear"))
+    assert m.locale == "ta-IN" and step.messages[0]["type"] == "text"
 
 
 async def test_keypad_numbers_are_not_used_for_services():

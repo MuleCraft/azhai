@@ -51,6 +51,10 @@ class Settings:
     silence_seconds: float = field(default_factory=lambda: float(os.getenv("AZHAI_SILENCE_SECONDS", "8")))
     silence_reprompts: int = field(default_factory=lambda: int(os.getenv("AZHAI_SILENCE_REPROMPTS", "2")))
 
+    # US-1 / LLD §4: per-call session state in Redis (empty = in memory, one worker only).
+    redis_url: str = field(default_factory=lambda: os.getenv("REDIS_URL", ""))
+    session_ttl_seconds: int = field(default_factory=lambda: int(os.getenv("AZHAI_SESSION_TTL", "3600")))
+
 
 def get_settings() -> Settings:
     return Settings()

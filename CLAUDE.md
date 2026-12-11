@@ -134,6 +134,8 @@ That slice is also the hackathon demo and the callable judge number.
 - ConversationRelay `prompt` messages carry no recognition confidence, so "fall back to
   English on low confidence" (US-6) has to be inferred (e.g. repeated misunderstandings).
 - On Windows, `zoneinfo` needs the `tzdata` package (no system time-zone database).
+- No Redis on a Windows dev PC: leave `REDIS_URL` empty (sessions in memory). Hosting uses Redis
+  (docker compose, or a managed Redis); the app refuses to start if `REDIS_URL` is set but unreachable.
 
 ---
 

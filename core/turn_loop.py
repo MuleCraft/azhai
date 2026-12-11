@@ -56,7 +56,8 @@ details in your single read-back before placing the request. If the caller chang
 # The caller chose the call language in the menu: stay in it (the speech voice is set for that language).
 LANGUAGE_RULE = """
 Call language: {name}. Always reply in {name}, even when the caller says a name, an address or a single
-English word. Switch only if the caller asks to speak another language.
+English word. If the caller asks to speak another language, call switch_language. If you still cannot
+understand the caller after asking them to repeat twice, call switch_language with en-IN and continue in English.
 """
 
 APOLOGY = {"ta": "மன்னிக்கவும், ஒரு சிறிய பிரச்சனை. மீண்டும் சொல்ல முடியுமா?",
@@ -81,7 +82,37 @@ class Session:
     reserved: set = field(default_factory=set)                 # slot packs: reserved, not yet saved
     recalled: Dict[str, Any] = field(default_factory=dict)     # ToolRuntime.recall() for a returning caller
     fixed_language: bool = False                               # chosen in the menu: reply only in it
+    control: List[Dict[str, Any]] = field(default_factory=list)  # messages for Twilio from tools (language switch)
+    misunderstood: int = 0                                     # US-6: unclear turns in a row (English fallback)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
+
+    # ---- saved to the session store after every step (US-1: the core keeps nothing in memory only)
+    SAVED = ("call_sid", "locale", "history", "caller", "slots", "refs", "ending", "end_reason",
+             "interrupted", "heard", "recalled", "fixed_language", "misunderstood")
+
+    def set_language(self, locale: str) -> None:
+        """Switch the call language: the system prompt's language rule follows (US-6)."""
+        from .languages import LANGUAGES
+        old = LANGUAGE_RULE.format(name=LANGUAGES.get(self.locale, {}).get("name", self.locale))
+        new = LANGUAGE_RULE.format(name=LANGUAGES.get(locale, {}).get("name", locale))
+        system = self.history[0]["content"]
+        self.history[0]["content"] = system.replace(old, new) if old in system else system + new
+        self.locale, self.fixed_language = locale, True
+
+    def to_state(self) -> Dict[str, Any]:
+        state = {k: getattr(self, k) for k in self.SAVED}
+        state["pack"] = self.pack.id
+        state["reserved"] = sorted(self.reserved)
+        return state
+
+    @classmethod
+    def from_state(cls, state: Dict[str, Any], pack: Pack) -> "Session":
+        s = cls(state["call_sid"], state["locale"], pack)
+        for k in cls.SAVED:
+            if k in state:
+                setattr(s, k, state[k])
+        s.reserved = set(state.get("reserved") or [])
+        return s
 
     def __post_init__(self) -> None:
         slot_lines = "\n".join(f"- {s.name}{'' if s.required else ' (optional)'}: {s.prompt}"
@@ -173,6 +204,8 @@ async def run_turn(session: Session, utterance: str, llm: LLMClient, send: Send,
                 except asyncio.CancelledError:
                     await tool_round      # finish the round (history stays valid) before giving up the lock
                     raise
+                while session.control:                 # e.g. a language switch, before the next words
+                    await send(session.control.pop(0))
                 if session.ending:
                     break
         except asyncio.CancelledError:

@@ -23,6 +23,8 @@ from .languages import LANGUAGES, switch_message
 from .packs import Pack
 
 MAX_MISSES = 3
+FALLBACK_AFTER = 2          # US-6: after this many misunderstandings, continue in English
+FALLBACK_LOCALE = "en-IN"
 
 NUMBER_WORDS = {
     1: ["one", "onnu", "onru", "ஒன்று", "ஒண்ணு", "ஒன்னு", "एक"],
@@ -106,6 +108,18 @@ class CallMenu:
         if self.returning:
             self.locale, self.phase = returning_locale, "service"
 
+    # -- saved with the call session (US-1)
+
+    def to_state(self) -> Dict[str, Any]:
+        return {"locale": self.locale, "phase": self.phase, "misses": self.misses, "returning": self.returning}
+
+    @classmethod
+    def from_state(cls, state: Dict[str, Any], packs: List[Pack], languages: List[str]) -> "CallMenu":
+        m = cls(packs, languages)
+        m.locale, m.phase = state["locale"], state["phase"]
+        m.misses, m.returning = state.get("misses", 0), state.get("returning", False)
+        return m
+
     # -- what to say
 
     def opening(self) -> Step:
@@ -176,6 +190,11 @@ class CallMenu:
     def _miss(self, why: str) -> Step:
         self.misses += 1
         t = _text(self.locale)
+        if (self.phase == "service" and self.misses == FALLBACK_AFTER and self.locale != FALLBACK_LOCALE
+                and FALLBACK_LOCALE in self.languages):
+            self.locale = FALLBACK_LOCALE          # recognition may be the problem: English is the reliable fallback
+            return Step([switch_message(self.locale),
+                         say(f"Sorry, I'm having trouble understanding. Let's continue in English. {self.offer()}")])
         if self.misses >= MAX_MISSES:
             self.phase = "done"
             return Step([say(t["bye"])], end=True)

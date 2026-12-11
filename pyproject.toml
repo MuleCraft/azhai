@@ -16,6 +16,7 @@ dependencies = [
   "gspread>=6.0",            # US-4: Google Sheets store (LLD §10)
   "asyncpg>=0.29",           # slot packs: Postgres store with atomic reserve (LLD §10, §12)
   "tzdata>=2024.1",          # clinic time zone on Windows, which has no system zone database
+  "redis>=5.0",              # US-1 / LLD §4: per-call session state in Redis (stateless workers)
 ]
 
 [project.optional-dependencies]
