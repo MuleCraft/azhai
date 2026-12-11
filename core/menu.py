@@ -150,6 +150,8 @@ class CallMenu:
     async def on_speech(self, utterance: str, route: Route) -> Step:
         if self.phase == "done":
             return Step()
+        if not utterance.strip():             # Twilio heard noise but no words
+            return self._miss("unclear")
         if self.phase == "language":
             return self._language(pick(utterance, [LANGUAGES[c]["words"] for c in self.languages]))
         label = await route(utterance)

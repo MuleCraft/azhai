@@ -20,7 +20,11 @@ Azhai (அழை, "to call") lets a local grocery, clinic or service shop run it
 - **Returning callers:** a caller from the same number is greeted by name, and details marked `remember: true`
   (name, address, patient) are offered back for a quick yes instead of being asked again. Quantities, dates and
   times are always asked fresh. With the menu, they skip the language question (and can ask for another language by voice).
-- Next: US-7 (silence, off-topic), then the grocery, puncture and car service packs.
+- **US-7 unhappy paths:** silence → "Are you still there?" with the last question repeated, and after two
+  reprompts a polite goodbye (`AZHAI_SILENCE_SECONDS`, `AZHAI_SILENCE_REPROMPTS`); empty speech → "could you say
+  it again?" without a model call; unclear or misheard → the agent asks to repeat and never guesses; off-topic →
+  one polite sentence, back to the question. Interruption and double-save prevention are covered too.
+- Next: the grocery, puncture and car service packs.
 
 ## Run it locally
 

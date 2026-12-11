@@ -46,6 +46,11 @@ class Settings:
     # so the shop can read every order. 0 keeps the caller's own script.
     store_english: bool = field(default_factory=lambda: os.getenv("AZHAI_STORE_ENGLISH", "1") != "0")
 
+    # US-7 silence: seconds the caller has to answer after the agent finishes speaking (0 = off),
+    # and how many "Are you still there?" reprompts before a polite goodbye.
+    silence_seconds: float = field(default_factory=lambda: float(os.getenv("AZHAI_SILENCE_SECONDS", "8")))
+    silence_reprompts: int = field(default_factory=lambda: int(os.getenv("AZHAI_SILENCE_REPROMPTS", "2")))
+
 
 def get_settings() -> Settings:
     return Settings()

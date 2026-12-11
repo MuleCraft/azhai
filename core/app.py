@@ -21,6 +21,7 @@ from .languages import supported, twiml_language_elements
 from .llm import make_llm
 from .menu import CallMenu, Step
 from .router import ServiceRouter
+from . import silence
 from .outbox import FulfillmentWorker, Outbox
 from .packs import Pack, load_pack
 from .tools import ToolRuntime
@@ -173,15 +174,70 @@ def create_app() -> FastAPI:
         menu: Optional[CallMenu] = None
         call: Dict[str, Any] = {}
         turn: Optional[asyncio.Task] = None
+        quiet: Dict[str, Any] = {"task": None, "misses": 0, "over": False}     # US-7 silence timer
 
         async def send(msg: dict) -> None:
             await websocket.send_text(json.dumps(msg, ensure_ascii=False))
+
+        def locale() -> str:
+            return session.locale if session else (menu.locale if menu else settings.default_locale)
+
+        def disarm(caller_spoke: bool = False) -> None:
+            if quiet["task"] and not quiet["task"].done() and quiet["task"] is not asyncio.current_task():
+                quiet["task"].cancel()
+            quiet["task"] = None
+            if caller_spoke:
+                quiet["misses"] = 0
+
+        def arm(spoken: str) -> None:
+            """Start waiting for the caller once the agent's words have been said."""
+            disarm()
+            if settings.silence_seconds > 0 and not quiet["over"] and not (session and session.ending):
+                quiet["task"] = asyncio.create_task(on_silence(speak_seconds(spoken) + settings.silence_seconds))
+
+        async def on_silence(delay: float) -> None:
+            await asyncio.sleep(delay)
+            quiet["misses"] += 1
+            if quiet["misses"] > settings.silence_reprompts:
+                bye = silence.text(locale(), "bye")
+                quiet["over"] = True
+                if session:
+                    session.history.append({"role": "assistant", "content": bye})
+                await send({"type": "text", "token": bye, "last": True})
+                log.info("call sid=%s ended after silence", call.get("sid"))
+                await asyncio.sleep(speak_seconds(bye))
+                await send({"type": "end", "handoffData": json.dumps({"reason": "silence"})})
+                return
+            if session:
+                line = silence.reprompt(session.locale, silence.last_assistant_text(session.history))
+                session.history.append({"role": "assistant", "content": line})
+                messages = [{"type": "text", "token": line, "last": True}]
+            elif menu and menu.phase == "language":
+                messages = menu.opening().messages            # repeat the language choice, in each language
+            elif menu:
+                messages = [{"type": "text", "token": f"{silence.text(menu.locale, 'still')} {menu.question()}",
+                             "last": True}]
+            else:
+                return
+            for m in messages:
+                await send(m)
+            arm(" ".join(m.get("token", "") for m in messages))
+
+        async def turn_then_listen(utterance: str) -> None:
+            await run_turn(session, utterance, llm, send, runtime.tools)
+            arm(silence.last_assistant_text(session.history))
 
         async def start_turn(utterance: str) -> None:
             nonlocal turn
             if turn and not turn.done():
                 turn.cancel()
-            turn = asyncio.create_task(run_turn(session, utterance, llm, send, runtime.tools))
+            if not utterance.strip():            # Twilio heard noise but no words: ask again, no model call
+                line = silence.text(session.locale, "repeat")
+                session.history.append({"role": "assistant", "content": line})
+                await send({"type": "text", "token": line, "last": True})
+                arm(line)
+                return
+            turn = asyncio.create_task(turn_then_listen(utterance))
 
         async def apply(step: Step) -> None:
             """Speak the menu step; on a chosen service, hand the call to that pack."""
@@ -201,7 +257,11 @@ def create_app() -> FastAPI:
                     greeting = step.pack.greeting_for(menu.locale, recalled.get("known"))
                     session.history.append({"role": "assistant", "content": greeting})
                     await send({"type": "text", "token": greeting, "last": True})
+                    arm(greeting)
+            elif step.messages and not step.end:
+                arm(" ".join(m.get("token", "") for m in step.messages))
             if step.end:
+                quiet["over"] = True
                 await asyncio.sleep(speak_seconds(" ".join(m.get("token", "") for m in step.messages)))
                 await send({"type": "end", "handoffData": json.dumps({"reason": "menu_not_understood"})})
 
@@ -223,13 +283,18 @@ def create_app() -> FastAPI:
                         # The welcome greeting is spoken by Twilio; let the model know it already happened.
                         session.history.append({"role": "assistant", "content": packs[0].greeting_for(
                             settings.default_locale, recalled.get("known"))})
+                        arm(session.history[-1]["content"])
                 elif kind == "dtmf" and menu and session is None:
+                    disarm(caller_spoke=True)
                     await apply(menu.on_digit(str(msg.get("digit", ""))))
                 elif kind == "prompt" and menu and session is None:
+                    disarm(caller_spoke=True)
                     await apply(await menu.on_speech(msg.get("voicePrompt", ""), router.route))
                 elif kind == "prompt" and session:
+                    disarm(caller_spoke=True)
                     await start_turn(msg.get("voicePrompt", ""))
                 elif kind == "interrupt" and session:
+                    disarm(caller_spoke=True)
                     if turn and not turn.done():
                         turn.cancel()
                     session.interrupted, session.heard = True, msg.get("utteranceUntilInterrupt")
@@ -238,6 +303,7 @@ def create_app() -> FastAPI:
         except WebSocketDisconnect:
             pass
         finally:
+            disarm()
             if turn and not turn.done():
                 turn.cancel()
 
