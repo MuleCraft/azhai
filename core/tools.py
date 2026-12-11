@@ -273,7 +273,9 @@ class ToolRuntime:
         if slot_key:
             rec["slot_key"] = slot_key
         sms = self.pack.sms_for(s.locale, {**s.slots, "ref": ref})
-        job = {**rec, "idempotency_key": rec["request_id"], "sms_text": sms, "fulfillment": list(self.pack.fulfillment)}
+        owner = self.pack.owner_text({**s.slots, "ref": ref, "caller": s.caller or "unknown"})
+        job = {**rec, "idempotency_key": rec["request_id"], "sms_text": sms, "owner_text": owner,
+               "fulfillment": list(self.pack.fulfillment)}
         if getattr(self.outbox, "storage", None) is self.storage and hasattr(self.storage, "create_with_outbox"):
             await self.storage.create_with_outbox(rec, job, self.outbox)     # one transaction (LLD §11)
         else:

@@ -210,6 +210,8 @@ class Pack(BaseModel):
     shape: str = "order"               # order (append-only) | slot (needs atomic reserve)
     ref_prefix: str = "RQ"             # short reference read out to the caller, e.g. WC4821
     confirmation_sms: Dict[str, str] = {}   # per locale; {{slot}} and {{ref}} placeholders
+    # Alert to the shop/clinic owner (English, like the stored data); also {{caller}}.
+    owner_sms: str = ""
     storage: str = "sheets"            # adapter binding
     fulfillment: List[str] = []        # adapter fan-out (runs off the call path, via the outbox)
     # Status choices; the first is what a new request gets. The app never changes it after that:
@@ -242,6 +244,14 @@ class Pack(BaseModel):
         if not template:
             return None
         return re.sub(r"\{\{(\w+)\}\}", lambda m: str(values.get(m.group(1), "")), template)
+
+    def owner_text(self, values: Dict[str, Any]) -> Optional[str]:
+        if not self.owner_sms:
+            return None
+        def value(m: "re.Match[str]") -> str:      # an optional detail the caller skipped reads "-"
+            v = values.get(m.group(1))
+            return "-" if v in (None, "") else str(v)
+        return re.sub(r"\{\{(\w+)\}\}", value, self.owner_sms)
 
     def _for_locale(self, texts: Dict[str, str], locale: str) -> Optional[str]:
         if locale in texts:

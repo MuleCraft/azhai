@@ -33,7 +33,7 @@ shape: slot
 ref_prefix: CS
 storage: postgres
 # LLD §10: Postgres is the record; the shop's Google Sheet gets a copy (a view) via the outbox.
-fulfillment: [sheets, notify]
+fulfillment: [sheets, owner, notify]
 
 schedule:
   timezone: Asia/Kolkata
@@ -54,3 +54,6 @@ confirmation_sms:
   en-IN: "Sri Murugan Car Care: {{service_kind}} for your {{car_model}} on {{appointment_date}}, session from {{appointment_time}}. Ref {{ref}}."
   ta-IN: "ஸ்ரீ முருகன் கார் கேர்: உங்கள் {{car_model}}, {{service_kind}}, {{appointment_date}} அன்று {{appointment_time}} முதல். எண் {{ref}}."
   hi-IN: "श्री मुरुगन कार केयर: आपकी {{car_model}}, {{service_kind}}, {{appointment_date}} को {{appointment_time}} से। संख्या {{ref}}।"
+
+# Alert to the shop/clinic (number from AZHAI_OWNER_PHONES, never in the repo). English, like the stored data.
+owner_sms: "New car booking {{ref}}: {{service_kind}} for {{customer_name}} ({{car_model}}), {{appointment_date}} session {{appointment_time}}. Caller {{caller}}."

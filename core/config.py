@@ -41,6 +41,8 @@ class Settings:
     twilio_account_sid: str = field(default_factory=lambda: os.getenv("TWILIO_ACCOUNT_SID", ""))
     twilio_phone_number: str = field(default_factory=lambda: os.getenv("TWILIO_PHONE_NUMBER", ""))
     sms_enabled: bool = field(default_factory=lambda: os.getenv("SMS_ENABLED") == "1")
+    # New-request alerts to the shop/clinic: "water_can=+9198...,doctor=+9197...,*=+9196...".
+    owner_phones: str = field(default_factory=lambda: os.getenv("AZHAI_OWNER_PHONES", ""))
 
     # Save names and addresses in English (Latin letters) whatever language the caller speaks,
     # so the shop can read every order. 0 keeps the caller's own script.

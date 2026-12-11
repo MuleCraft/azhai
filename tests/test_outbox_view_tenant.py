@@ -62,7 +62,7 @@ async def test_booking_and_outbox_row_are_written_together(pg):
     r = await book_doctor(store, outbox)
     assert r["ok"]
     row = await store.pool.fetchrow("SELECT o.status, o.payload FROM outbox o JOIN requests q USING (request_id)")
-    assert row["status"] == "pending" and json.loads(row["payload"])["fulfillment"] == ["sheets", "notify"]
+    assert row["status"] == "pending" and json.loads(row["payload"])["fulfillment"] == ["sheets", "owner", "notify"]
 
 
 @needs_pg
@@ -95,14 +95,15 @@ async def test_retry_then_sent_remembers_what_already_went_out(pg):
     await book_doctor(store, outbox)
     view = Adapter("sheets", [FulfillmentResult(ok=True)])
     sms = Adapter("notify", [FulfillmentResult(ok=False, error="503"), FulfillmentResult(ok=True, external_ref="SM7")])
-    worker = FulfillmentWorker(outbox, {"sheets": view, "notify": sms}, store, service_type="doctor")
+    worker = FulfillmentWorker(outbox, {"sheets": view, "owner": Adapter("owner", []), "notify": sms}, store,
+                               service_type="doctor")
     assert await worker.run_once() == 1
     row = await store.pool.fetchrow("SELECT status, attempts, done, last_error FROM outbox")
-    assert (row["status"], row["attempts"], json.loads(row["done"])) == ("pending", 1, ["sheets"])
+    assert (row["status"], row["attempts"], json.loads(row["done"])) == ("pending", 1, ["sheets", "owner"])
     await store.pool.execute("UPDATE outbox SET next_attempt_at = now()")          # skip the backoff wait
     await worker.run_once()
     row = await store.pool.fetchrow("SELECT status, done FROM outbox")
-    assert row["status"] == "sent" and json.loads(row["done"]) == ["sheets", "notify"]
+    assert row["status"] == "sent" and json.loads(row["done"]) == ["sheets", "owner", "notify"]
     assert (view.calls, sms.calls) == (1, 2)                                      # the view was not written twice
     assert (await store.query({"service_type": "doctor"}))[0]["external_ref"] == "SM7"
 
@@ -111,7 +112,7 @@ async def test_retry_then_sent_remembers_what_already_went_out(pg):
 async def test_permanent_failure_is_dead_lettered(pg):
     store, outbox = pg
     await book_doctor(store, outbox)
-    worker = FulfillmentWorker(outbox, {"sheets": Adapter("sheets", []),
+    worker = FulfillmentWorker(outbox, {"sheets": Adapter("sheets", []), "owner": Adapter("owner", []),
                                         "notify": Adapter("notify", [FulfillmentResult(ok=False, error="bad number",
                                                                                        retryable=False)])},
                                store, service_type="doctor")
@@ -152,8 +153,8 @@ async def test_sheet_view_appends_the_booking_once():
 def test_slot_packs_bind_the_sheet_view_and_skip_it_in_memory_mode(monkeypatch):
     import core.app as core_app
     from core.config import Settings
-    assert load_pack("doctor").fulfillment == ["sheets", "notify"]
-    assert load_pack("car_service").fulfillment == ["sheets", "notify"]
+    assert load_pack("doctor").fulfillment == ["sheets", "owner", "notify"]
+    assert load_pack("car_service").fulfillment == ["sheets", "owner", "notify"]
     adapters = core_app.make_fulfillment(Settings(storage_override="memory"), load_pack("doctor"))
     assert isinstance(adapters["sheets"], SkippedViewAdapter)
     storages = {}

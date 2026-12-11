@@ -37,9 +37,12 @@ ref_prefix: WC
 
 # US-4: the Sheet is the record. US-5: SMS goes out from the outbox, off the call path.
 storage: sheets
-fulfillment: [notify]
+fulfillment: [owner, notify]
 
 confirmation_sms:
   en-IN: "Ungal water cans: {{quantity}} can(s) for {{customer_name}} to {{address}}. Ref {{ref}}. Thank you!"
   ta-IN: "தண்ணீர் கேன் ஆர்டர்: {{customer_name}} அவர்களுக்கு {{quantity}} கேன், {{address}}. எண் {{ref}}. நன்றி!"
   hi-IN: "पानी कैन ऑर्डर: {{customer_name}} के लिए {{quantity}} कैन, {{address}}. संख्या {{ref}}. धन्यवाद!"
+
+# Alert to the shop/clinic (number from AZHAI_OWNER_PHONES, never in the repo). English, like the stored data.
+owner_sms: "New water can order {{ref}}: {{quantity}} can(s) for {{customer_name}}, {{address}}. When: {{time_window}}. Caller {{caller}}."

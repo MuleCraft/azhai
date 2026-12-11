@@ -11,7 +11,7 @@ from xml.sax.saxutils import quoteattr
 
 from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
 
-from adapters.fulfillment.notify import NotifyAdapter
+from adapters.fulfillment.notify import NotifyAdapter, OwnerNotifyAdapter, parse_owner_phones
 from adapters.storage.memory import MemoryStorage
 from adapters.storage.postgres import PostgresStorage
 from adapters.storage.sheets import SheetsStorage
@@ -67,11 +67,18 @@ def make_fulfillment(settings: Settings, pack: Pack, storages: Optional[Dict[str
             storages["sheets"] = SheetsStorage(settings.google_sheet_id, settings.google_service_account)
         return SheetsViewAdapter(storages["sheets"])
 
-    available = {
-        "notify": lambda: NotifyAdapter(settings.twilio_account_sid, settings.twilio_auth_token,
-                                        settings.twilio_phone_number, settings.sms_enabled),
-        "sheets": sheet_view,
-    }
+    def sms() -> NotifyAdapter:
+        return NotifyAdapter(settings.twilio_account_sid, settings.twilio_auth_token,
+                             settings.twilio_phone_number, settings.sms_enabled)
+
+    def owner() -> OwnerNotifyAdapter:
+        phones = parse_owner_phones(settings.owner_phones)
+        phone = phones.get(pack.id) or phones.get("*")
+        if not phone:
+            log.warning("pack %s: no AZHAI_OWNER_PHONES entry, so the owner is not alerted", pack.id)
+        return OwnerNotifyAdapter(sms(), phone)
+
+    available = {"notify": sms, "owner": owner, "sheets": sheet_view}
     unknown = [n for n in pack.fulfillment if n not in available]
     if unknown:
         raise RuntimeError(f"pack {pack.id} binds fulfillment {unknown}, which is not available yet")

@@ -31,9 +31,12 @@ slots:
 shape: order
 ref_prefix: PS
 storage: sheets
-fulfillment: [notify]
+fulfillment: [owner, notify]
 
 confirmation_sms:
   en-IN: "Speedy Puncture: request {{ref}} for your {{vehicle_type}} at {{location}}. The mechanic will call you before coming."
   ta-IN: "ஸ்பீடி பஞ்சர்: உங்கள் {{vehicle_type}}, {{location}}. எண் {{ref}}. வருவதற்கு முன் மெக்கானிக் அழைப்பார்."
   hi-IN: "स्पीडी पंचर: आपकी {{vehicle_type}}, {{location}}। संख्या {{ref}}। आने से पहले मैकेनिक कॉल करेंगे।"
+
+# Alert to the shop/clinic (number from AZHAI_OWNER_PHONES, never in the repo). English, like the stored data.
+owner_sms: "New puncture request {{ref}}: {{vehicle_type}} at {{location}}, needed {{when}}. {{customer_name}}, caller {{caller}}. Notes: {{notes}}"

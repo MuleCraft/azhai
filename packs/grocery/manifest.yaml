@@ -30,9 +30,12 @@ slots:
 shape: order
 ref_prefix: GR
 storage: sheets
-fulfillment: [notify]
+fulfillment: [owner, notify]
 
 confirmation_sms:
   en-IN: "Lakshmi Stores: order {{ref}} for {{customer_name}}, {{delivery_date}} {{delivery_slot}}: {{items}}. Pay on delivery."
   ta-IN: "லட்சுமி ஸ்டோர்ஸ்: ஆர்டர் {{ref}}, {{delivery_date}} {{delivery_slot}}: {{items}}. டெலிவரியில் பணம் செலுத்தவும்."
   hi-IN: "लक्ष्मी स्टोर्स: ऑर्डर {{ref}}, {{delivery_date}} {{delivery_slot}}: {{items}}। डिलीवरी पर भुगतान करें।"
+
+# Alert to the shop/clinic (number from AZHAI_OWNER_PHONES, never in the repo). English, like the stored data.
+owner_sms: "New grocery order {{ref}} for {{customer_name}}: {{items}}. Deliver {{delivery_date}} {{delivery_slot}} to {{address}}. Caller {{caller}}."

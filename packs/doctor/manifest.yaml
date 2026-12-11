@@ -35,7 +35,7 @@ statuses: ["Booked", "Completed", "Cancelled"]
 ref_prefix: DR
 storage: postgres
 # LLD §10: Postgres is the record; the shop's Google Sheet gets a copy (a view) via the outbox.
-fulfillment: [sheets, notify]
+fulfillment: [sheets, owner, notify]
 
 schedule:
   timezone: Asia/Kolkata
@@ -81,3 +81,6 @@ confirmation_sms:
   en-IN: "Arogya Clinic: {{specialty}} appointment for {{patient_name}} on {{appointment_date}} at {{appointment_time}}. Ref {{ref}}. Please come 10 minutes early."
   ta-IN: "ஆரோக்யா மருத்துவமனை: {{patient_name}} அவர்களுக்கு {{specialty}} நேரம் {{appointment_date}} அன்று {{appointment_time}} மணிக்கு. எண் {{ref}}. 10 நிமிடம் முன்னதாக வரவும்."
   hi-IN: "आरोग्य क्लिनिक: {{patient_name}} का {{specialty}} समय {{appointment_date}} को {{appointment_time}} बजे। संख्या {{ref}}। कृपया 10 मिनट पहले आएँ।"
+
+# Alert to the shop/clinic (number from AZHAI_OWNER_PHONES, never in the repo). English, like the stored data.
+owner_sms: "New booking {{ref}}: {{patient_name}}, {{specialty}}, {{appointment_date}} {{appointment_time}}. Caller {{caller}}."
