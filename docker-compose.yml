@@ -1,21 +1,33 @@
+# One-command self-hosting (LLD §15): the core + Redis + Postgres.
+#   cp .env.example .env   (fill in Twilio, LLM and Google settings)
+#   docker compose up --build
+# With these containers you don't need Supabase; to use Supabase instead, set DATABASE_URL in .env
+# and remove `postgres` from depends_on.
 services:
   azhai:
     build: .
     env_file: .env
+    environment:
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://azhai:${POSTGRES_PASSWORD:-azhai}@postgres:5432/azhai}
     ports: ["8000:8000"]
-    depends_on: [redis, postgres]
+    depends_on:
+      redis: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+    restart: unless-stopped
   redis:
     image: redis:7-alpine
-  # Slot packs (doctor, car service). Local only; in production use Supabase/managed Postgres via its pooler.
-  # With this container, set DATABASE_URL=postgresql://azhai:${POSTGRES_PASSWORD:-azhai}@postgres:5432/azhai
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, retries: 10 }
+    restart: unless-stopped
   postgres:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: azhai
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-azhai}
       POSTGRES_DB: azhai
-    ports: ["5432:5432"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U azhai"], interval: 5s, retries: 10 }
     volumes: [pgdata:/var/lib/postgresql/data]
+    restart: unless-stopped
 
 volumes:
   pgdata:

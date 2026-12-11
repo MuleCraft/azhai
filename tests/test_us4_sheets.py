@@ -113,3 +113,17 @@ async def test_staff_corrections_in_the_sheet_win_over_raw_json(sheets):
     [got] = await store.query({"service_type": "water_can", "caller": "+919800000001"})
     assert got["payload"]["address"] == "12 Nehru Road, near the temple"
     assert got["payload"]["customer_name"] == "லட்சுமி" and got["payload"]["quantity"] == 2
+
+
+def test_service_account_key_can_be_given_as_one_base64_line(monkeypatch):
+    import base64
+    import sys
+    import types
+    from adapters.storage import sheets as mod
+    seen = {}
+    fake = types.SimpleNamespace(service_account_from_dict=lambda d: types.SimpleNamespace(
+        open_by_key=lambda key: seen.update(d=d, key=key)))
+    monkeypatch.setitem(sys.modules, "gspread", fake)
+    secret = "base64:" + base64.b64encode(b'{"client_email": "bot@x.iam.gserviceaccount.com"}').decode()
+    mod.open_spreadsheet("sheet-1", secret)
+    assert seen == {"d": {"client_email": "bot@x.iam.gserviceaccount.com"}, "key": "sheet-1"}

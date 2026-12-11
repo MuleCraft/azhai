@@ -157,8 +157,11 @@ def test_slot_packs_bind_the_sheet_view_and_skip_it_in_memory_mode(monkeypatch):
     adapters = core_app.make_fulfillment(Settings(storage_override="memory"), load_pack("doctor"))
     assert isinstance(adapters["sheets"], SkippedViewAdapter)
     storages = {}
-    adapters = core_app.make_fulfillment(Settings(storage_override=""), load_pack("doctor"), storages)
+    adapters = core_app.make_fulfillment(Settings(storage_override="", google_sheet_id="sheet-1"), load_pack("doctor"),
+                                         storages)
     assert isinstance(adapters["sheets"], SheetsViewAdapter) and adapters["sheets"].sheets is storages["sheets"]
+    no_sheet = core_app.make_fulfillment(Settings(storage_override="", google_sheet_id=""), load_pack("doctor"), {})
+    assert isinstance(no_sheet["sheets"], SkippedViewAdapter)          # Postgres-only hosting still starts
 
 
 # ---- §13 tenant isolation in Sheets

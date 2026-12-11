@@ -60,6 +60,9 @@ def make_fulfillment(settings: Settings, pack: Pack, storages: Optional[Dict[str
         """LLD §10: slot packs keep Postgres as the record and the Sheet as a view."""
         if settings.storage_override == "memory":
             return SkippedViewAdapter()
+        if not settings.google_sheet_id:        # no Sheet at all (e.g. Postgres-only self-hosting): view off
+            log.warning("pack %s: GOOGLE_SHEET_ID not set, so bookings are not copied to a Sheet", pack.id)
+            return SkippedViewAdapter()
         if "sheets" not in storages:            # share the one serialized Sheets writer
             storages["sheets"] = SheetsStorage(settings.google_sheet_id, settings.google_service_account)
         return SheetsViewAdapter(storages["sheets"])
@@ -173,8 +176,28 @@ def create_app() -> FastAPI:
         return max(found, key=lambda f: str(f.get("created_at") or ""))["locale"] if found else None
 
     @app.get("/healthz")
-    async def healthz() -> dict:
-        return {"ok": True, "pack": ",".join(p.id for p in packs)}
+    async def healthz(deep: bool = False) -> Response:
+        """Liveness for the host's checks (cheap). ?deep=1 also checks Redis and Postgres right now."""
+        body: Dict[str, Any] = {"ok": True, "pack": ",".join(p.id for p in packs)}
+        if deep:
+            checks: Dict[str, str] = {}
+
+            async def probe(name: str, fn) -> None:
+                try:
+                    await asyncio.wait_for(fn(), 3)
+                    checks[name] = "ok"
+                except Exception as e:
+                    checks[name] = f"failed: {type(e).__name__}"
+            if getattr(sessions, "client", None) is not None:
+                await probe("redis", sessions.client.ping)
+            pools = {id(s.pool): s.pool for s in [*storages.values(), outbox] if getattr(s, "pool", None) is not None}
+            for pool in pools.values():
+                await probe("postgres", lambda pool=pool: pool.fetchval("SELECT 1"))
+            if "sheets" in storages:
+                checks["google_sheet"] = "connected" if storages["sheets"].table is not None else "not connected"
+            body["checks"] = checks
+            body["ok"] = all(v in ("ok", "connected") for v in checks.values())
+        return Response(json.dumps(body), media_type="application/json", status_code=200 if body["ok"] else 503)
 
     @app.post("/voice")
     async def voice(request: Request) -> Response:

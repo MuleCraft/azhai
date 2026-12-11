@@ -40,6 +40,8 @@ Azhai (அழை, "to call") lets a local grocery, clinic or service shop run it
   `schedule.capacity`). Date details can have a booking window (`max_days_ahead`, e.g. grocery up to 3 days).
   All shop details are fictional demo data.
 
+Deploying (Fly.io, Singapore, always on) and one-command self-hosting: see [DEPLOY.md](DEPLOY.md).
+
 ## Run it locally
 
 ```bash

@@ -26,6 +26,9 @@ def open_spreadsheet(spreadsheet_id: str, credentials: str):
     if not spreadsheet_id or not credentials:
         raise RuntimeError("Sheets storage needs GOOGLE_SHEET_ID and GOOGLE_SERVICE_ACCOUNT_JSON "
                            "(or set AZHAI_STORAGE=memory for local development)")
+    if credentials.strip().startswith("base64:"):          # one-line secret for hosts like Fly.io
+        import base64
+        credentials = base64.b64decode(credentials.strip()[7:]).decode("utf-8")
     if credentials.strip().startswith("{"):
         return gspread.service_account_from_dict(json.loads(credentials)).open_by_key(spreadsheet_id)
     return gspread.service_account(filename=os.path.expanduser(credentials)).open_by_key(spreadsheet_id)
