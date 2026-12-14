@@ -18,7 +18,7 @@ from adapters.storage.sheets import SheetsStorage
 
 from .catalogue import CatalogueSync
 from .config import Settings, get_settings
-from .languages import supported, twiml_language_elements
+from .languages import stt_overrides, supported, twiml_language_elements
 from .llm import make_llm
 from .languages import switch_message
 from .menu import FALLBACK_AFTER, FALLBACK_LOCALE, CallMenu, Step
@@ -176,6 +176,8 @@ def create_app() -> FastAPI:
             if rt.catalogue_sync:
                 await rt.catalogue_sync.start()
             rt.worker.start()
+        if settings.debug_transcripts:
+            log.warning("AZHAI_DEBUG_TRANSCRIPTS=1: what callers say is written to the log. Local testing only.")
         log.info("azhai ready: packs=%s menu=%s storage=%s outbox=%s sessions=%s", [p.id for p in packs],
                  languages or "off", {p.id: runtimes[p.id].storage.name for p in packs},
                  outbox.name if outbox else "memory", sessions.name)
@@ -245,7 +247,8 @@ def create_app() -> FastAPI:
             # No welcomeGreeting: the bilingual menu is spoken over the WebSocket, each line in its own language.
             relay = (f"<ConversationRelay url={quoteattr(ws_url)} language={quoteattr(languages[0])} "
                      f"dtmfDetection=\"true\" partialPrompts=\"true\">"
-                     f"{twiml_language_elements(languages)}</ConversationRelay>")
+                     f"{twiml_language_elements(languages, stt_overrides(settings.stt_override))}"
+                     "</ConversationRelay>")
         else:
             recalled = await first.tools.recall(customer_number(params))
             greeting = packs[0].greeting_for(settings.default_locale, recalled.get("known"))
@@ -435,11 +438,15 @@ def create_app() -> FastAPI:
                     arm("")
                 elif kind == "prompt" and menu and session is None:
                     disarm(caller_spoke=True)
+                    if settings.debug_transcripts:
+                        log.info("DEBUG heard (menu): %r", msg.get("voicePrompt", ""))
                     await apply(await menu.on_speech(msg.get("voicePrompt", ""), router.route))
                 elif kind == "prompt" and session:
                     disarm(caller_spoke=True)
                     log.info("call sid=%s caller spoke (%d words)", call.get("sid"),
                              len(str(msg.get("voicePrompt", "")).split()))
+                    if settings.debug_transcripts:
+                        log.info("DEBUG heard: %r", msg.get("voicePrompt", ""))
                     await start_turn(msg.get("voicePrompt", ""))
                 elif kind == "interrupt" and session:
                     disarm(caller_spoke=True)

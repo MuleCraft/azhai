@@ -19,6 +19,11 @@ class Settings:
     # The name the AI assistant gives itself at the start of a call ("I'm Azhai, an AI assistant").
     # Empty: Azhai, said the right way in each language.
     assistant_name: str = field(default_factory=lambda: os.getenv("AZHAI_ASSISTANT_NAME", ""))
+    # Speech recognition per language, to compare on real calls: "en-IN=Deepgram" or "en-IN=Google:telephony".
+    stt_override: str = field(default_factory=lambda: os.getenv("AZHAI_STT", ""))
+    # LOCAL TESTING ONLY: log what speech recognition heard. It puts names and addresses in the log,
+    # so it is off by default and must never be on for real customers (CLAUDE.md: no PII in logs).
+    debug_transcripts: bool = field(default_factory=lambda: os.getenv("AZHAI_DEBUG_TRANSCRIPTS") == "1")
     default_locale: str = field(default_factory=lambda: os.getenv("AZHAI_DEFAULT_LOCALE", "en-IN"))
     tenant_id: str = field(default_factory=lambda: os.getenv("AZHAI_TENANT", "default"))
 

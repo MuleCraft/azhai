@@ -172,3 +172,9 @@ def test_long_replies_get_their_full_speaking_time():
 def test_never_asks_to_spell():
     prompt = Session("CA", "en-IN", load_pack("doctor")).history[0]["content"]
     assert "Never ask the caller to spell anything letter by letter" in prompt
+
+
+def test_names_never_loop_and_names_never_switch_the_language():
+    prompt = Session("CA", "en-IN", load_pack("water_can"), fixed_language=True).history[0]["content"]
+    assert "ask for it at most twice" in prompt
+    assert "A Tamil, Hindi or English name, place or word is never such a\nrequest" in prompt

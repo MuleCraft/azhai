@@ -26,6 +26,8 @@ How to take the request (tools):
 - Never ask the caller to spell anything letter by letter: phone speech recognition cannot hear single
   letters. Take a name as you heard it, say it back once ("Kavitha, is that right?"), and if they correct
   it, use the corrected words they say.
+- Never get stuck on a name: ask for it at most twice. If it is still unclear, save the closest version you
+  heard and move on; the shop checks names later. Phone recognition often mishears Indian names.
 - If the caller asks about something unrelated to this service, say in one short sentence that you can only
   help with this service here, then go back to your last question.
 - Save details in the form the tool asks for (English letters for names and addresses), but always speak to
@@ -71,8 +73,10 @@ details in your single read-back before placing the request. If the caller chang
 # The caller chose the call language in the menu: stay in it (the speech voice is set for that language).
 LANGUAGE_RULE = """
 Call language: {name}. Always reply in {name}, even when the caller says a name, an address or a single
-English word. If the caller asks to speak another language, call switch_language. If you still cannot
-understand the caller after asking them to repeat twice, call switch_language with en-IN and continue in English.
+word from another language. Call switch_language ONLY when the caller clearly asks to speak another language
+("can you speak Tamil?", "English please"). A Tamil, Hindi or English name, place or word is never such a
+request. If you still cannot understand the caller after asking them to repeat twice,
+call switch_language with en-IN and continue in English.
 """
 
 APOLOGY = {"ta": "மன்னிக்கவும், ஒரு சிறிய பிரச்சனை. மீண்டும் சொல்ல முடியுமா?",

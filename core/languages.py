@@ -8,7 +8,7 @@ Verify each language on a real call (CLAUDE.md: biggest quality risk).
 """
 from __future__ import annotations
 
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 LANGUAGES: Dict[str, Dict] = {
     "ta-IN": {
@@ -41,13 +41,37 @@ def supported(codes: List[str]) -> List[str]:
     return codes
 
 
-def twiml_language_elements(codes: List[str]) -> str:
+def stt_overrides(raw: str) -> Dict[str, Dict[str, str]]:
+    """AZHAI_STT="en-IN=Deepgram,ta-IN=Google:long": speech recognition per language, to compare providers
+    on real calls. "Provider" alone uses Twilio's default model for it (Deepgram: nova-3 or nova-2)."""
+    out: Dict[str, Dict[str, str]] = {}
+    for part in (raw or "").split(","):
+        if "=" not in part:
+            continue
+        code, spec = (x.strip() for x in part.split("=", 1))
+        provider, _, model = spec.partition(":")
+        if code in LANGUAGES and provider.strip() in ("Google", "Deepgram"):
+            out[code] = {"stt": provider.strip(), "model": model.strip()}
+    return out
+
+
+def stt_for(code: str, overrides: Optional[Dict[str, Dict[str, str]]] = None) -> Dict[str, str]:
+    o = (overrides or {}).get(code)
+    if o:
+        return o
+    return {"stt": LANGUAGES[code]["stt"], "model": LANGUAGES[code]["model"]}
+
+
+def twiml_language_elements(codes: List[str], overrides: Optional[Dict[str, Dict[str, str]]] = None) -> str:
     """<Language> children so the session can switch to (and speak) each menu language."""
     from xml.sax.saxutils import quoteattr
-    return "".join(
-        f"<Language code={quoteattr(c)} ttsProvider={quoteattr(LANGUAGES[c]['tts'])} "
-        f"transcriptionProvider={quoteattr(LANGUAGES[c]['stt'])} speechModel={quoteattr(LANGUAGES[c]['model'])} />"
-        for c in codes)
+    out = []
+    for c in codes:
+        stt = stt_for(c, overrides)
+        model = f" speechModel={quoteattr(stt['model'])}" if stt["model"] else ""
+        out.append(f"<Language code={quoteattr(c)} ttsProvider={quoteattr(LANGUAGES[c]['tts'])} "
+                   f"transcriptionProvider={quoteattr(stt['stt'])}{model} />")
+    return "".join(out)
 
 
 def switch_message(code: str) -> Dict[str, str]:

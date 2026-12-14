@@ -209,3 +209,19 @@ def test_every_opening_thanks_the_caller_and_says_it_is_an_ai():
 def test_assistant_name_can_be_changed():
     menu = CallMenu(PACKS, ["en-IN"], name="Lakshmi Helpline")
     assert menu.opening().messages[0]["token"].startswith("Thanks for calling! I'm Lakshmi Helpline, an AI assistant.")
+
+
+def test_stt_can_be_switched_per_language_for_testing():
+    from core.languages import stt_overrides, twiml_language_elements
+    o = stt_overrides("en-IN=Deepgram, ta-IN=Google:long, xx-XX=Deepgram, hi-IN=Whisper")
+    assert o == {"en-IN": {"stt": "Deepgram", "model": ""}, "ta-IN": {"stt": "Google", "model": "long"}}
+    xml = twiml_language_elements(["ta-IN", "en-IN"], o)
+    assert '<Language code="en-IN" ttsProvider="Google" transcriptionProvider="Deepgram" />' in xml
+    assert 'transcriptionProvider="Google" speechModel="long"' in xml
+    assert 'speechModel="telephony"' in twiml_language_elements(["en-IN"])        # default without override
+
+
+def test_debug_transcripts_are_off_unless_asked(monkeypatch):
+    from core.config import Settings
+    monkeypatch.delenv("AZHAI_DEBUG_TRANSCRIPTS", raising=False)
+    assert Settings().debug_transcripts is False

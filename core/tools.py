@@ -53,8 +53,9 @@ class ToolRuntime:
         p = self.pack
         language_tools = [] if len(self.languages) < 2 else [
             {"name": "switch_language",
-             "description": "Switch the call (voice and speech recognition) to another language: when the caller "
-                            "asks for it, or to en-IN when you still cannot understand them after two repeats.",
+             "description": "Switch the call (voice and speech recognition) to another language: only when the "
+                            "caller clearly asks to speak that language (a name or word in it is not a request), "
+                            "or to en-IN when you still cannot understand them after two repeats.",
              "parameters": _obj({"locale": {"type": "string", "enum": self.languages}}, ["locale"])}]
         slot_tools = language_tools + ([] if not self.sched else [
             {"name": "find_free_slots",
