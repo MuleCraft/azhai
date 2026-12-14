@@ -168,3 +168,11 @@ def test_an_alias_for_an_unknown_value_is_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(packs, "PACKS_DIR", tmp_path)
     with pytest.raises(Exception, match="alias for unknown value lorry"):
         packs.load_pack("puncture")
+
+
+def test_puncture_says_where_the_mechanic_comes():
+    pack = load_pack("puncture")
+    prompt = Session("CA", "ta-IN", pack).history[0]["content"]
+    assert "Service area: from the Old Bus Stand to the Railway Station" in prompt
+    assert "first say in one short sentence where the mechanic comes" in prompt
+    assert any("Which areas does the mechanic come to?" == f.q for f in pack.faq)
