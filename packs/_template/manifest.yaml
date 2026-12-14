@@ -1,0 +1,49 @@
+# ---------------------------------------------------------------------------------------------------
+# TEMPLATE SERVICE: copy it with   python scripts/new_service.py <id> "<Title>"
+# Every org-specific detail of a service lives in this folder: manifest.yaml (this file: what to ask,
+# where to save, what to send), prompt.md (who the agent is, the rules) and faq.yaml (questions callers
+# ask). The engine is never edited. The example is a fictional panchayat line for reporting a problem.
+# Text in three languages is optional: give at least en-IN; other locales fall back to it.
+# ---------------------------------------------------------------------------------------------------
+id: _template                 # folder name; letters, digits and _ only
+title: Report a civic problem # shown in logs and the call menu description
+service_type: _template       # the Sheet tab / table name for this service's requests
+locales: [en-IN, ta-IN, hi-IN]
+
+# Said by Twilio when this is the only service on the number (with several, the menu greets instead).
+greeting:
+  en-IN: "Hello, this is the Thendral Nagar panchayat helpline. You can report a problem in your street. What would you like to report?"
+  ta-IN: "வணக்கம், இது தென்றல் நகர் பஞ்சாயத்து உதவி எண். உங்கள் தெருவில் உள்ள பிரச்சனையைப் பதிவு செய்யலாம். என்ன பிரச்சனை?"
+# Same number calling again: {{slot}} values come from their last request (only slots with remember: true).
+greeting_returning:
+  en-IN: "Hello {{caller_name}}, welcome back to the panchayat helpline. What would you like to report today?"
+
+# The first status is set on every new request; staff change it in the Sheet (a dropdown).
+statuses: ["Open", "In progress", "Resolved"]
+
+# How the call menu names this service when one number serves several (the caller says it in their words).
+menu:
+  name: { en-IN: "reporting a street problem", ta-IN: "தெரு பிரச்சனை புகார்", hi-IN: "गली की समस्या की शिकायत" }
+  keywords: [complaint, problem, street light, streetlight, garbage, drainage, water leak, pothole, புகார், தெரு விளக்கு, குப்பை, शिकायत]
+  description: "report a civic problem: street light, garbage, drainage, water leak or a pothole"
+
+# What the agent collects (the collect_slots tool). Types: string (default), integer (min/max), enum (values),
+# date (max_days_ahead), time. required: false = optional. remember: true = offered back to a returning caller.
+slots:
+  - { name: caller_name, prompt: "May I have your name?", remember: true }
+  - { name: problem, prompt: "What is the problem?", type: enum,
+      values: [street light, garbage, drainage, water leak, pothole, other] }
+  - { name: location, prompt: "Where exactly is it, with a landmark?" }
+  - { name: details, prompt: "Anything else the team should know?", required: false }
+
+# order = append a request (Google Sheets is enough). slot = book a time from a calendar (needs Postgres:
+# copy the schedule: block from packs/doctor or packs/car_service).
+shape: order
+ref_prefix: PN                # references look like PN4821
+storage: sheets               # sheets | postgres | memory
+fulfillment: [owner, notify]  # owner = SMS to the team (AZHAI_OWNER_PHONES), notify = SMS to the caller
+
+confirmation_sms:
+  en-IN: "Panchayat helpline: your {{problem}} report at {{location}} is registered. Ref {{ref}}."
+  ta-IN: "பஞ்சாயத்து உதவி எண்: {{location}} இல் உள்ள {{problem}} புகார் பதிவு செய்யப்பட்டது. எண் {{ref}}."
+owner_sms: "New report {{ref}}: {{problem}} at {{location}}. {{details}}. From {{caller_name}}, {{caller}}."
