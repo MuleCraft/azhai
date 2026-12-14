@@ -16,6 +16,7 @@ from adapters.storage.memory import MemoryStorage
 from adapters.storage.postgres import PostgresStorage
 from adapters.storage.sheets import SheetsStorage
 
+from .calllog import NOT_UNDERSTOOD, SILENCE, CallLog, CallRecord
 from .config import Settings, get_settings
 from .languages import stt_overrides, supported, twiml_language_elements
 from .llm import make_llm
@@ -142,6 +143,13 @@ def create_app() -> FastAPI:
     if outbox is not None:
         outbox.storage = storages.get("postgres")    # same database: booking + outbox row in one transaction
     sessions = make_session_store(settings.redis_url, settings.session_ttl_seconds)
+    # The call log (a "calls" tab next to the request tabs); in memory without a Sheet.
+    if settings.google_sheet_id and settings.storage_override != "memory":
+        if "sheets" not in storages:
+            storages["sheets"] = SheetsStorage(settings.google_sheet_id, settings.google_service_account)
+        call_log = CallLog(storages["sheets"], settings.tenant_id)
+    else:
+        call_log = CallLog(MemoryStorage(), settings.tenant_id)
     first = runtimes[packs[0].id]
     router = ServiceRouter(llm, packs, languages) if menu_mode else None
 
@@ -172,6 +180,7 @@ def create_app() -> FastAPI:
                  outbox.name if outbox else "memory", sessions.name)
 
         yield
+        await call_log.drain()                 # the last calls' rows, before the stores close
         for rt in runtimes.values():
             await rt.worker.stop()
 
@@ -189,6 +198,7 @@ def create_app() -> FastAPI:
     app.state.storage, app.state.outbox, app.state.worker = first.storage, first.outbox, first.worker
     app.state.runtimes = runtimes
     app.state.sessions = sessions
+    app.state.call_log = call_log
 
     async def last_locale(caller: Optional[str]) -> Optional[str]:
         """Language of this caller's most recent request in any service (returning callers skip that question)."""
@@ -255,6 +265,7 @@ def create_app() -> FastAPI:
         runtime: Optional[PackRuntime] = None
         menu: Optional[CallMenu] = None
         call: Dict[str, Any] = {}
+        record: Optional[CallRecord] = None                          # one row in the call log
         turn: Optional[asyncio.Task] = None
         quiet: Dict[str, Any] = {"task": None, "misses": 0, "over": False}     # US-7 silence timer
 
@@ -314,6 +325,8 @@ def create_app() -> FastAPI:
                     session.history.append({"role": "assistant", "content": bye})
                 await send({"type": "text", "token": bye, "last": True})
                 log.info("call sid=%s ended after silence", call.get("sid"))
+                if record:
+                    record.outcome = SILENCE
                 await asyncio.sleep(speak_seconds(bye))
                 await send({"type": "end", "handoffData": json.dumps({"reason": "silence"})})
                 return
@@ -386,6 +399,8 @@ def create_app() -> FastAPI:
             if step.end:
                 quiet["over"] = True
                 await asyncio.sleep(speak_seconds(" ".join(m.get("token", "") for m in step.messages)))
+                if record:
+                    record.outcome = NOT_UNDERSTOOD
                 await send({"type": "end", "handoffData": json.dumps({"reason": "menu_not_understood"})})
 
         try:
@@ -394,6 +409,7 @@ def create_app() -> FastAPI:
                 kind = msg.get("type")
                 if kind == "setup":
                     call = {"sid": msg.get("callSid", ""), "from": customer_number(msg)}
+                    record = CallRecord(call["sid"], call["from"], str(msg.get("direction") or "inbound"))
                     log.info("call started sid=%s", call["sid"])
                     saved = await sessions.load(call["sid"]) if call["sid"] else None
                     if saved and await resume(saved):
@@ -446,6 +462,12 @@ def create_app() -> FastAPI:
             disarm()
             if turn and not turn.done():
                 turn.cancel()
+            if record is not None:
+                record.locale = locale()
+                record.service = runtime.pack.id if runtime else None
+                record.returning = bool(menu and menu.returning) or bool(session and session.recalled.get("known"))
+                call_log.finish(record, refs=session.refs if session else None,
+                                caller_finished=bool(session and session.ending))
 
     return app
 

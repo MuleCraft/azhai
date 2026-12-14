@@ -112,6 +112,8 @@ Postgres tests run when `AZHAI_TEST_DATABASE_URL` points at an empty test databa
 
 Set `TWILIO_ACCOUNT_SID` and `TWILIO_PHONE_NUMBER`, then `SMS_ENABLED=1`. With `SMS_ENABLED=0`, the SMS text is only logged.
 
+**Call log.** Every call adds one row to a `calls` tab in the Sheet (in memory without a Sheet): start time, service, language, new or returning caller, incoming or outgoing, how it ended (`request placed`, `no request`, `caller hung up`, `no answer (silence)`, `not understood`), the reference and the duration. It never stores what was said. The caller's number is kept, like in the request tabs, so the shop can call back someone who hung up. A failed write only logs a warning; it never affects a call.
+
 **FAQ knowledge base.** Each service has a `faq.yaml` next to its `manifest.yaml`: plain question-and-answer pairs in English (timings, delivery area, fees, payment). The agent answers callers from it in their own language, in one or two sentences, and says honestly when the answer is not there instead of guessing. Edit the file and restart to change an answer.
 
 **Checks before you commit.** `.\scripts\check.ps1` (Windows) or `scripts/check.sh` runs the same lint and tests as CI (`.github/workflows/ci.yml`). Add `-Full` / `--full` to also run the Postgres and Redis tests in throwaway Docker containers. Never point the tests at Supabase: they create and drop tables.
