@@ -19,6 +19,9 @@ MAX_TOOL_ROUNDS = 4
 # Engine rules for every pack: how to use the tools on a phone call. Use-case wording lives in prompt.md.
 ENGINE_RULES = """
 How to take the request (tools):
+- Speed matters on a phone line: always START your reply with the words for the caller (a short
+  acknowledgement and your next question), and put any tool call after those words, in the same reply.
+  Never send a tool call with nothing to say.
 - Whenever the caller gives details, call collect_slots with them. Say your next question in the SAME reply;
   if the tool reports a problem you will get another turn to fix it.
 - Ask for one missing detail at a time. Use what the caller already said.
@@ -190,6 +193,26 @@ async def _apply_tools(session: Session, text: str, calls: List[ToolCall], runti
         session.history.append({"role": "tool", "tool_call_id": c.id, "content": json.dumps(result, ensure_ascii=False)})
 
 
+# Said at once when the model goes straight to an action without speaking, so the caller never sits in
+# silence while the details are saved or the calendar is checked (a phone line feels dead after ~2 s).
+ACK = {
+    "en": {"default": "Okay.", "create_request": "Okay, one moment.", "find_free_slots": "Let me check."},
+    "ta": {"default": "சரி.", "create_request": "சரி, ஒரு நிமிஷம்.", "find_free_slots": "ஒரு நிமிஷம், பார்க்கிறேன்."},
+    "hi": {"default": "ठीक है।", "create_request": "ठीक है, एक पल।", "find_free_slots": "एक पल, देखती हूँ।"},
+}
+
+
+NO_ACK = {"end_call", "switch_language"}    # a goodbye / the new language comes next instead
+
+
+def ack_for(locale: str, calls: List[ToolCall]) -> str:
+    texts = ACK.get((locale or "en").split("-")[0], ACK["en"])
+    for name in ("create_request", "find_free_slots"):
+        if any(c.name == name for c in calls):
+            return texts[name]
+    return texts["default"]
+
+
 # Tools whose result the model does not need to talk about when all went well (it already said its next
 # question in the same reply). Their success ends the turn without a second model round trip.
 QUIET_TOOLS = {"collect_slots"}
@@ -239,6 +262,11 @@ async def run_turn(session: Session, utterance: str, llm: LLMClient, send: Send,
                         session.history.append({"role": "assistant", "content": "".join(reply).strip()})
                     raise
                 text = "".join(reply)
+                if calls and not text.strip() and not any(c.name in NO_ACK for c in calls):
+                    text = ack_for(session.locale, calls)          # speak now; the tools and next round follow
+                    if first is None:
+                        first = time.monotonic() - t0
+                    await send({"type": "text", "token": text + " ", "last": False})
                 spoken.append(text)
                 if not calls:
                     if text.strip():

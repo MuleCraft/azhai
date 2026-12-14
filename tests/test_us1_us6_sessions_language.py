@@ -102,7 +102,7 @@ def test_another_worker_continues_the_call(make):
     with TestClient(a) as client, client.websocket_connect("/ws") as ws:
         ws.send_text(json.dumps({"type": "setup", "callSid": "CA-move", "from": "+919800000001"}))
         say(ws, "Lakshmi, two cans")
-        assert reply(ws)[0] == "Thanks Lakshmi. What is the address?"
+        assert reply(ws)[0] == "Okay. Thanks Lakshmi. What is the address?"   # acknowledged at once, then the answer
     b = make("water_can", ["Got it, 5 Gandhi Street. Shall I place the order?"], redis=REDIS)
     with TestClient(b) as client, client.websocket_connect("/ws") as ws:
         ws.send_text(json.dumps({"type": "setup", "callSid": "CA-move", "from": "+919800000001"}))
