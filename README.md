@@ -116,6 +116,8 @@ Set `TWILIO_ACCOUNT_SID` and `TWILIO_PHONE_NUMBER`, then `SMS_ENABLED=1`. With `
 
 **The price list in the Sheet.** With Google Sheets set up, the price list lives in a `grocery_catalogue` tab (section, item, tamil_name, aliases, size, price, in_stock). On the first start it is created from `catalogue.yaml`; after that the shop owner edits prices, adds items or sets `in_stock` to No (a dropdown), and the app re-reads the tab every minute (`AZHAI_CATALOGUE_REFRESH`). Out-of-stock items are never promised. Bad rows are skipped with a warning, and if Google is down the last good list stays in use. Without a Sheet (`AZHAI_STORAGE=memory`), `catalogue.yaml` is used.
 
+**Test call without ISD.** If you cannot call the US number from your phone, let Twilio call you: `python scripts/call_me.py +91XXXXXXXXXX` (server and ngrok running; India on in Twilio's Voice Geographic Permissions). On such a call the app takes the customer's number from `To`, so returning callers and SMS work the same.
+
 **Owner alert.** Each new order or booking also sends the shop or clinic a short English SMS (`owner_sms` in the pack) with the details and the caller's number. Set the numbers in `AZHAI_OWNER_PHONES`, e.g. `water_can=+91XXXXXXXXXX,*=+91XXXXXXXXXX` (`*` = every other pack). A pack with no number skips the alert with a warning; the order itself is never held up.
 
 ## Layout

@@ -32,23 +32,33 @@ NUMBER_WORDS = {
     3: ["three", "moonu", "moondru", "மூன்று", "மூணு", "तीन"],
 }
 
+# Opening: thank the caller, say plainly that this is an AI assistant, then say what we can help with
+# and end on the question, so the caller knows exactly what to answer.
 TEXT = {
-    "en": {"hello": "Hello!", "back": "Hello again!", "ask": "How can I help you today?",
-           "provide": "We provide {list}.", "and": " and ",
+    "en": {"hello": "Thanks for calling! I'm {name}, an AI assistant.",
+           "intro": "I'm {name}, an AI assistant.",
+           "back": "Welcome back! I'm {name}, an AI assistant.",
+           "ask": "I can help you with {list}. What do you need today?", "and": " and ",
            "none": "Sorry, we don't offer that.", "unclear": "Sorry, I didn't catch that.",
            "offer": "We can help with {list}. Which one would you like?", "or": " or ",
            "bye": "Sorry, I could not understand. Please call again. Goodbye!"},
-    "ta": {"hello": "வணக்கம்!", "back": "மீண்டும் வணக்கம்!", "ask": "இன்று நான் உங்களுக்கு எப்படி உதவலாம்?",
-           "provide": "எங்களிடம் {list} சேவைகள் உள்ளன.", "and": " மற்றும் ",
+    "ta": {"hello": "அழைத்ததற்கு நன்றி! நான் {name}, ஒரு AI உதவியாளர்.",
+           "intro": "நான் {name}, ஒரு AI உதவியாளர்.",
+           "back": "மீண்டும் வருக! நான் {name}, ஒரு AI உதவியாளர்.",
+           "ask": "{list} ஆகியவற்றில் உங்களுக்கு உதவ முடியும். இன்று உங்களுக்கு என்ன வேண்டும்?", "and": " மற்றும் ",
            "none": "மன்னிக்கவும், அந்த சேவை எங்களிடம் இல்லை.", "unclear": "மன்னிக்கவும், சரியாகக் கேட்கவில்லை.",
            "offer": "எங்களிடம் {list} சேவைகள் உள்ளன. உங்களுக்கு எது வேண்டும்?", "or": " அல்லது ",
            "bye": "மன்னிக்கவும், புரியவில்லை. தயவுசெய்து மீண்டும் அழைக்கவும். நன்றி!"},
-    "hi": {"hello": "नमस्ते!", "back": "फिर से नमस्ते!", "ask": "आज मैं आपकी कैसे मदद कर सकती हूँ?",
-           "provide": "हम {list} की सेवाएँ देते हैं।", "and": " और ",
+    "hi": {"hello": "कॉल करने के लिए धन्यवाद! मैं {name} हूँ, एक AI सहायक।",
+           "intro": "मैं {name} हूँ, एक AI सहायक।",
+           "back": "फिर से स्वागत है! मैं {name} हूँ, एक AI सहायक।",
+           "ask": "मैं {list} में आपकी मदद कर सकती हूँ। आज आपको क्या चाहिए?", "and": " और ",
            "none": "माफ़ कीजिए, यह सेवा हमारे पास नहीं है।", "unclear": "माफ़ कीजिए, मैं समझ नहीं पाई।",
            "offer": "हम {list} में मदद कर सकते हैं। आपको कौन सी चाहिए?", "or": " या ",
            "bye": "माफ़ कीजिए, समझ नहीं आया। कृपया फिर से कॉल करें। धन्यवाद!"},
 }
+# The assistant's name as each language's voice should say it (AZHAI_ASSISTANT_NAME overrides it everywhere).
+NAMES = {"en": "Azhai", "ta": "அழை", "hi": "Azhai"}
 
 Route = Callable[[str], Awaitable[str]]
 
@@ -99,8 +109,9 @@ class Step:
 
 
 class CallMenu:
-    def __init__(self, packs: List[Pack], languages: List[str], returning_locale: Optional[str] = None) -> None:
-        self.packs, self.languages = packs, languages
+    def __init__(self, packs: List[Pack], languages: List[str], returning_locale: Optional[str] = None,
+                 name: Optional[str] = None) -> None:
+        self.packs, self.languages, self.assistant = packs, languages, name
         self.locale = languages[0]
         self.phase = "language" if len(languages) > 1 else "service"
         self.misses = 0
@@ -135,10 +146,14 @@ class CallMenu:
         return Step(before + [say(self.question(greeting))])
 
     def question(self, greeting: Optional[str] = None) -> str:
-        """'Hello again! How can I help you today? We provide water can delivery and a doctor appointment.'"""
+        """'Welcome back! I'm Azhai, an AI assistant. I can help you with water can delivery and a doctor
+        appointment. What do you need today?'"""
         t = _text(self.locale)
-        line = f"{t['ask']} {t['provide'].format(list=self._listed(t['and']))}"
-        return f"{t[greeting]} {line}" if greeting else line
+        line = t["ask"].format(list=self._listed(t["and"]))
+        if not greeting:
+            return line
+        name = self.assistant or NAMES.get(self.locale.split("-")[0], NAMES["en"])
+        return f"{t[greeting].format(name=name)} {line}"
 
     def offer(self) -> str:
         """'We can help with water can delivery or a doctor appointment. Which one…?'"""
@@ -182,7 +197,7 @@ class CallMenu:
         if index is None:
             return self._miss("unclear")
         self.locale, self.phase, self.misses = self.languages[index], "service", 0
-        step = self._ask([switch_message(self.locale)])     # the language prompt already said hello
+        step = self._ask([switch_message(self.locale)], "intro")   # the language prompt already thanked them
         if step.pack:
             self.phase = "done"
         return step

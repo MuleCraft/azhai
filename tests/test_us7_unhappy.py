@@ -103,7 +103,9 @@ def test_silence_at_the_service_question_repeats_it(make):
         ws.send_text(json.dumps({"type": "dtmf", "digit": "2"}))
         assert recv(ws)["type"] == "language"
         question = recv(ws)["token"]
-        assert recv(ws)["token"] == f"Are you still there? {question}"
+        assert question.startswith("I'm Azhai, an AI assistant. ")
+        assert recv(ws)["token"] == ("Are you still there? I can help you with water can delivery and a doctor "
+                                     "appointment. What do you need today?")      # no second introduction
 
 
 def test_empty_speech_in_the_menu_lists_the_services(make):
@@ -133,3 +135,40 @@ async def test_a_second_create_request_never_saves_a_duplicate():
     assert (await rt.run("create_request", {"caller_confirmed": True}, s))["ok"]
     again = await rt.run("create_request", {"caller_confirmed": True}, s)          # model repeats itself
     assert not again["ok"] and len(rt.storage.rows) == 1 and len(rt.outbox.items) == 1
+
+
+def test_partial_prompts_mean_the_caller_is_talking(make):
+    """On a real call words arrive only when a sentence ends; partial prompts tell us the caller is
+    speaking, so "Are you still there?" never cuts in while they talk."""
+    import time
+    app = make("water_can", ["Sure. How many cans would you like?"])
+    with TestClient(app) as client, client.websocket_connect("/ws") as ws:
+        ws.send_text(json.dumps(SETUP))
+        for _ in range(4):                                  # 4 x 0.1 s > the 0.15 s silence wait
+            time.sleep(0.1)
+            ws.send_text(json.dumps({"type": "prompt", "voicePrompt": "water", "last": False}))
+        ws.send_text(json.dumps({"type": "prompt", "voicePrompt": "water cans please", "last": True}))
+        tokens = ""
+        while True:
+            m = recv(ws)
+            tokens += m.get("token", "")
+            if m.get("last"):
+                break
+        assert tokens == "Sure. How many cans would you like?"   # no "still there" while they talked
+
+
+def test_twiml_asks_twilio_for_partial_prompts(make):
+    for packs in ("water_can", "water_can,doctor"):
+        app = make(packs)
+        with TestClient(app) as client:
+            assert 'partialPrompts="true"' in client.post("/voice", data={"From": "+919800000001"}).text
+
+
+def test_long_replies_get_their_full_speaking_time():
+    from core.turn_loop import speak_seconds
+    assert speak_seconds("x" * 400) > 25          # was capped at 15 s: the timer started mid-sentence
+
+
+def test_never_asks_to_spell():
+    prompt = Session("CA", "en-IN", load_pack("doctor")).history[0]["content"]
+    assert "Never ask the caller to spell anything letter by letter" in prompt

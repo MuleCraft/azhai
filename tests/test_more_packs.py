@@ -39,8 +39,8 @@ def test_keyword_routing_across_five_services(said, service):
 
 def test_service_list_names_all_five():
     q = CallMenu(PACKS, ["en-IN"]).question()
-    assert q == ("How can I help you today? We provide water can delivery, grocery delivery, puncture repair, "
-                 "a doctor appointment and car service or water wash.")
+    assert q == ("I can help you with water can delivery, grocery delivery, puncture repair, "
+                 "a doctor appointment and car service. What do you need today?")
 
 
 # ---- grocery

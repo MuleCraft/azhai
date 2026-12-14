@@ -16,7 +16,7 @@ greeting_returning:
 statuses: ["Booked", "Completed", "Cancelled"]
 
 menu:
-  name: { en-IN: "car service or water wash", ta-IN: "கார் சர்வீஸ் அல்லது வாட்டர் வாஷ்", hi-IN: "कार सर्विस या वॉटर वॉश" }
+  name: { en-IN: "car service", ta-IN: "கார் சர்வீஸ்", hi-IN: "कार सर्विस" }   # "wash" still routes here (keywords)
   keywords: [car service, car wash, water wash, wash, washing, servicing, garage, கார் சர்வீஸ், கார் வாஷ், வாட்டர் வாஷ், கார், कार सर्विस, कार वॉश]
   description: "book a car water wash or general service at the garage (morning or evening session)"
 

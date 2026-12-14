@@ -122,6 +122,16 @@ class PackRuntime:
                                                 settings.catalogue_refresh_seconds)
 
 
+def customer_number(fields: Dict[str, Any]) -> Optional[str]:
+    """The customer's phone: From on an incoming call; To on a call we placed (scripts/call_me.py,
+    an outbound trigger), where From is our own Twilio number. Works for the /voice form
+    (From/To/Direction) and the ConversationRelay setup message (from/to/direction)."""
+    direction = str(fields.get("direction") or fields.get("Direction") or "inbound")
+    if direction.startswith("outbound"):
+        return fields.get("to") or fields.get("To")
+    return fields.get("from") or fields.get("From")
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     # Our own INFO lines (call started, order captured, SMS) next to uvicorn's. No PII in them.
@@ -234,14 +244,15 @@ def create_app() -> FastAPI:
         if menu_mode:
             # No welcomeGreeting: the bilingual menu is spoken over the WebSocket, each line in its own language.
             relay = (f"<ConversationRelay url={quoteattr(ws_url)} language={quoteattr(languages[0])} "
-                     f"dtmfDetection=\"true\">{twiml_language_elements(languages)}</ConversationRelay>")
+                     f"dtmfDetection=\"true\" partialPrompts=\"true\">"
+                     f"{twiml_language_elements(languages)}</ConversationRelay>")
         else:
-            recalled = await first.tools.recall(params.get("From"))
+            recalled = await first.tools.recall(customer_number(params))
             greeting = packs[0].greeting_for(settings.default_locale, recalled.get("known"))
             relay = (f"<ConversationRelay url={quoteattr(ws_url)} welcomeGreeting={quoteattr(greeting)} "
                      f"language={quoteattr(LANG_FOR_TWIML)} "
                      f"transcriptionProvider={quoteattr(settings.stt_provider)} "
-                     f"ttsProvider={quoteattr(settings.tts_provider)} />")
+                     f"ttsProvider={quoteattr(settings.tts_provider)} partialPrompts=\"true\" />")
         twiml = f"<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Connect>{relay}</Connect></Response>"
         return Response(content=twiml, media_type="text/xml")
 
@@ -307,6 +318,7 @@ def create_app() -> FastAPI:
         async def on_silence(delay: float) -> None:
             await asyncio.sleep(delay)
             quiet["misses"] += 1
+            log.info("call sid=%s silence %d", call.get("sid"), quiet["misses"])
             if quiet["misses"] > settings.silence_reprompts:
                 bye = silence.text(locale(), "bye")
                 quiet["over"] = True
@@ -393,14 +405,15 @@ def create_app() -> FastAPI:
                 msg: Dict = json.loads(await websocket.receive_text())
                 kind = msg.get("type")
                 if kind == "setup":
-                    call = {"sid": msg.get("callSid", ""), "from": msg.get("from")}
+                    call = {"sid": msg.get("callSid", ""), "from": customer_number(msg)}
                     log.info("call started sid=%s", call["sid"])
                     saved = await sessions.load(call["sid"]) if call["sid"] else None
                     if saved and await resume(saved):
                         await save()
                         arm(silence.last_assistant_text(session.history) if session else "")
                     elif menu_mode:
-                        menu = CallMenu(packs, languages, returning_locale=await last_locale(call["from"]))
+                        menu = CallMenu(packs, languages, returning_locale=await last_locale(call["from"]),
+                                        name=settings.assistant_name or None)
                         await apply(menu.opening())
                     else:
                         runtime = first
@@ -415,11 +428,18 @@ def create_app() -> FastAPI:
                 elif kind == "dtmf" and menu and session is None:
                     disarm(caller_spoke=True)
                     await apply(menu.on_digit(str(msg.get("digit", ""))))
+                elif kind == "prompt" and msg.get("last") is False:
+                    # partialPrompts: the caller is speaking right now. Only the silence timer cares:
+                    # restart the wait from now; the words are handled when the final prompt arrives.
+                    disarm(caller_spoke=True)
+                    arm("")
                 elif kind == "prompt" and menu and session is None:
                     disarm(caller_spoke=True)
                     await apply(await menu.on_speech(msg.get("voicePrompt", ""), router.route))
                 elif kind == "prompt" and session:
                     disarm(caller_spoke=True)
+                    log.info("call sid=%s caller spoke (%d words)", call.get("sid"),
+                             len(str(msg.get("voicePrompt", "")).split()))
                     await start_turn(msg.get("voicePrompt", ""))
                 elif kind == "interrupt" and session:
                     disarm(caller_spoke=True)

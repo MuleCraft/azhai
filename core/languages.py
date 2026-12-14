@@ -15,19 +15,21 @@ LANGUAGES: Dict[str, Dict] = {
         "name": "Tamil",
         "tts": "Google", "stt": "Google", "model": "long",
         "words": ["tamil", "thamizh", "tamizh", "thamil", "தமிழ்"],
-        "choose": "வணக்கம்! தமிழில் பேச {key} அழுத்தவும், அல்லது 'தமிழ்' என்று சொல்லவும்.",
+        "choose": "வணக்கம்! அழைத்ததற்கு நன்றி. தமிழில் பேச {key} அழுத்தவும், அல்லது 'தமிழ்' என்று சொல்லவும்.",
     },
     "en-IN": {
         "name": "English",
-        "tts": "Google", "stt": "Google", "model": "long",
+        # "telephony": Google's model for phone audio (Twilio's default). "long" missed short answers
+        # and spelled letters on a real call. Tamil and Hindi stay on "long" until tested on real calls.
+        "tts": "Google", "stt": "Google", "model": "telephony",
         "words": ["english", "inglish", "ingleesh", "இங்கிலீஷ்", "ஆங்கிலம்", "अंग्रेज़ी", "इंग्लिश"],
-        "choose": "Welcome! For English, press {key}, or say English.",
+        "choose": "Thanks for calling! For English, press {key}, or say English.",
     },
     "hi-IN": {
         "name": "Hindi",
         "tts": "Google", "stt": "Google", "model": "long",
         "words": ["hindi", "हिंदी", "हिन्दी", "ஹிந்தி"],
-        "choose": "हिंदी के लिए {key} दबाएँ, या हिंदी बोलें।",
+        "choose": "नमस्ते! हिंदी के लिए {key} दबाएँ, या हिंदी बोलें।",
     },
 }
 

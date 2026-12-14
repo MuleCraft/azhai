@@ -23,6 +23,9 @@ How to take the request (tools):
 - Ask for one missing detail at a time. Use what the caller already said.
 - If what you heard is unclear or seems misheard, ask the caller to repeat it. Never guess a name, a number,
   a date or an address.
+- Never ask the caller to spell anything letter by letter: phone speech recognition cannot hear single
+  letters. Take a name as you heard it, say it back once ("Kavitha, is that right?"), and if they correct
+  it, use the corrected words they say.
 - If the caller asks about something unrelated to this service, say in one short sentence that you can only
   help with this service here, then go back to your last question.
 - Save details in the form the tool asks for (English letters for names and addresses), but always speak to
@@ -170,8 +173,9 @@ class Session:
 
 
 def speak_seconds(text: str) -> float:
-    """Rough time for TTS to say `text`, used to let the goodbye finish before hanging up."""
-    return min(15.0, 0.8 + len(text or "") * 0.065)
+    """Rough time for TTS to say `text`: the silence timer starts after it, and the goodbye waits for it.
+    No low cap: a long reply (free times, a grocery bill) can take 20 seconds or more to say."""
+    return min(60.0, 0.8 + len(text or "") * 0.065)
 
 
 async def _apply_tools(session: Session, text: str, calls: List[ToolCall], runtime: Any) -> None:

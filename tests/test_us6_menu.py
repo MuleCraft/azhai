@@ -38,7 +38,7 @@ def test_language_then_a_greeting_question_that_names_our_services():
     m = CallMenu(PACKS, LANGS)
     switch, ask = m.on_digit("1").messages
     assert switch == {"type": "language", "ttsLanguage": "ta-IN", "transcriptionLanguage": "ta-IN"}
-    assert ask["token"] == "இன்று நான் உங்களுக்கு எப்படி உதவலாம்? எங்களிடம் தண்ணீர் கேன் மற்றும் டாக்டர் அப்பாயின்ட்மென்ட் சேவைகள் உள்ளன."
+    assert ask["token"] == "நான் அழை, ஒரு AI உதவியாளர். தண்ணீர் கேன் மற்றும் டாக்டர் அப்பாயின்ட்மென்ட் ஆகியவற்றில் உங்களுக்கு உதவ முடியும். இன்று உங்களுக்கு என்ன வேண்டும்?"
     assert not any(ch.isdigit() for ch in ask["token"])
 
 
@@ -99,7 +99,7 @@ async def test_caller_can_ask_for_another_language_at_the_service_question():
     m = CallMenu(PACKS, LANGS)
     m.on_digit("1")
     switch, ask = (await m.on_speech("English la pesunga", router_says("language:en-IN"))).messages
-    assert switch["ttsLanguage"] == "en-IN" and ask["token"] == "How can I help you today? We provide water can delivery and a doctor appointment."
+    assert switch["ttsLanguage"] == "en-IN" and ask["token"] == "I can help you with water can delivery and a doctor appointment. What do you need today?"
 
 
 def test_menu_is_not_limited_to_nine_services():
@@ -109,7 +109,7 @@ def test_menu_is_not_limited_to_nine_services():
 
 
 def test_one_language_or_one_service_skips_that_question():
-    assert CallMenu(PACKS, ["en-IN"]).opening().messages[0]["token"] == "Hello! How can I help you today? We provide water can delivery and a doctor appointment."
+    assert CallMenu(PACKS, ["en-IN"]).opening().messages[0]["token"] == "Thanks for calling! I'm Azhai, an AI assistant. I can help you with water can delivery and a doctor appointment. What do you need today?"
     step = CallMenu(PACKS[:1], LANGS).on_digit("2")
     assert step.pack.id == "water_can" and step.utterance is None
 
@@ -163,6 +163,7 @@ def test_twiml_sets_up_both_languages_and_the_keypad(app):
     xml = TestClient(app).post("/voice").text
     assert 'language="ta-IN" dtmfDetection="true"' in xml and "welcomeGreeting" not in xml
     assert '<Language code="ta-IN" ttsProvider="Google" transcriptionProvider="Google" speechModel="long" />' in xml
+    assert '<Language code="en-IN" ttsProvider="Google" transcriptionProvider="Google" speechModel="telephony" />' in xml
 
 
 def test_full_call_goes_straight_into_the_service_with_the_callers_words(app):
@@ -171,7 +172,7 @@ def test_full_call_goes_straight_into_the_service_with_the_callers_words(app):
         assert [json.loads(ws.receive_text())["lang"] for _ in range(2)] == ["ta-IN", "en-IN"]
         ws.send_text(json.dumps({"type": "dtmf", "digit": "1"}))
         assert json.loads(ws.receive_text())["type"] == "language"
-        assert json.loads(ws.receive_text())["token"] == "இன்று நான் உங்களுக்கு எப்படி உதவலாம்? எங்களிடம் தண்ணீர் கேன் மற்றும் டாக்டர் அப்பாயின்ட்மென்ட் சேவைகள் உள்ளன."
+        assert json.loads(ws.receive_text())["token"] == "நான் அழை, ஒரு AI உதவியாளர். தண்ணீர் கேன் மற்றும் டாக்டர் அப்பாயின்ட்மென்ட் ஆகியவற்றில் உங்களுக்கு உதவ முடியும். இன்று உங்களுக்கு என்ன வேண்டும்?"
         ws.send_text(json.dumps({"type": "prompt", "voicePrompt": "2 தண்ணீர் கேன் வேணும்", "last": True}))
         assert json.loads(ws.receive_text())["token"] == "சரி, 2 கேன். ஆர்டர் எந்த பெயரில்?"
     pack_call = app.state.llm.calls[1]
@@ -190,3 +191,21 @@ def test_unknown_menu_language_fails_at_startup(monkeypatch):
 
 def test_pick_still_reads_spoken_numbers_for_the_language_step():
     assert pick("rendu", [["tamil"], ["english"]]) == 1 and pick("rendu", [["tamil"], ["english"]], numbers=False) is None
+
+
+def test_every_opening_thanks_the_caller_and_says_it_is_an_ai():
+    new = CallMenu(PACKS, ["en-IN"]).opening().messages[0]["token"]
+    assert new.startswith("Thanks for calling! I'm Azhai, an AI assistant.")
+    back = CallMenu(PACKS, ["ta-IN", "en-IN"], returning_locale="en-IN").opening().messages[-1]["token"]
+    assert back.startswith("Welcome back! I'm Azhai, an AI assistant.")
+    menu = CallMenu(PACKS, ["ta-IN", "en-IN"])
+    first = [m["token"] for m in menu.opening().messages]
+    assert first[0].startswith("வணக்கம்! அழைத்ததற்கு நன்றி.") and first[1].startswith("Thanks for calling!")
+    after = menu.on_digit("1").messages[-1]["token"]
+    assert after.startswith("நான் அழை, ஒரு AI உதவியாளர்.")          # thanked already: just the introduction
+    assert after.endswith("இன்று உங்களுக்கு என்ன வேண்டும்?")          # ends on the question
+
+
+def test_assistant_name_can_be_changed():
+    menu = CallMenu(PACKS, ["en-IN"], name="Lakshmi Helpline")
+    assert menu.opening().messages[0]["token"].startswith("Thanks for calling! I'm Lakshmi Helpline, an AI assistant.")

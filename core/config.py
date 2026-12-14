@@ -16,6 +16,9 @@ class Settings:
     # One pack, or several comma-separated: then callers get a language + service menu (US-6).
     pack: str = field(default_factory=lambda: os.getenv("AZHAI_PACK", "water_can"))
     menu_languages: str = field(default_factory=lambda: os.getenv("AZHAI_MENU_LANGUAGES", "ta-IN,en-IN"))
+    # The name the AI assistant gives itself at the start of a call ("I'm Azhai, an AI assistant").
+    # Empty: Azhai, said the right way in each language.
+    assistant_name: str = field(default_factory=lambda: os.getenv("AZHAI_ASSISTANT_NAME", ""))
     default_locale: str = field(default_factory=lambda: os.getenv("AZHAI_DEFAULT_LOCALE", "en-IN"))
     tenant_id: str = field(default_factory=lambda: os.getenv("AZHAI_TENANT", "default"))
 
@@ -53,7 +56,7 @@ class Settings:
 
     # US-7 silence: seconds the caller has to answer after the agent finishes speaking (0 = off),
     # and how many "Are you still there?" reprompts before a polite goodbye.
-    silence_seconds: float = field(default_factory=lambda: float(os.getenv("AZHAI_SILENCE_SECONDS", "8")))
+    silence_seconds: float = field(default_factory=lambda: float(os.getenv("AZHAI_SILENCE_SECONDS", "10")))
     silence_reprompts: int = field(default_factory=lambda: int(os.getenv("AZHAI_SILENCE_REPROMPTS", "2")))
 
     # US-1 / LLD §4: per-call session state in Redis (empty = in memory, one worker only).
