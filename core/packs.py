@@ -12,7 +12,6 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import yaml
 from pydantic import BaseModel
 
-from .catalogue import Catalogue
 
 PACKS_DIR = Path(__file__).resolve().parent.parent / "packs"
 
@@ -201,6 +200,28 @@ class PackMenu(BaseModel):
     description: str = ""              # one line for the service router ("what callers come for")
 
 
+class FaqItem(BaseModel):
+    """One question callers ask and the shop's answer (English; the agent answers in the caller's language)."""
+    q: str
+    a: str
+
+
+def faq_prompt(items: List["FaqItem"]) -> str:
+    if not items:
+        return ""
+    lines = "\n".join(f"Q: {i.q.strip()}\nA: {i.a.strip()}" for i in items)
+    return ("\nKNOWLEDGE BASE (questions callers ask, with the shop's answers):\n" + lines + "\n" + FAQ_RULES)
+
+
+FAQ_RULES = """Answering questions:
+- Answer a caller's question only from the KNOWLEDGE BASE and the details above, in one or two short
+  sentences in the caller's language. Do not read out the whole list.
+- If the answer is not there, say honestly that you do not have that information and that the shop can tell
+  them, then go back to helping them. Never guess or invent an answer.
+- After answering, if a request is in progress, continue with your last question.
+"""
+
+
 class Pack(BaseModel):
     id: str
     title: str
@@ -222,11 +243,7 @@ class Pack(BaseModel):
     schedule: Optional[Schedule] = None    # slot packs only
     menu: Optional[PackMenu] = None        # name + keywords in the call menu
     system_prompt: str = ""
-    # Shop packs: a price list (catalogue.yaml). The items slot is then filled by price_order,
-    # which computes the bill in code (item lines, delivery charge, total).
-    catalogue: Optional[Catalogue] = None
-    cart_slot: str = "items"
-    catalogue_sheet: Optional[str] = None   # a Sheet tab the shop edits (prices, in stock); re-read every minute
+    faq: List[FaqItem] = []                 # faq.yaml: the knowledge base the agent answers questions from
 
     def greeting_for(self, locale: str, known: Optional[Dict[str, Any]] = None) -> str:
         """The welcome line; for a returning caller, the personal one if every placeholder is known."""
@@ -279,17 +296,19 @@ def load_pack(pack_id: str) -> Pack:
     manifest = yaml.safe_load((pdir / "manifest.yaml").read_text(encoding="utf-8"))
     prompt_file = pdir / "prompt.md"
     manifest["system_prompt"] = prompt_file.read_text(encoding="utf-8") if prompt_file.exists() else ""
-    cat_file = pdir / "catalogue.yaml"
-    if cat_file.exists():
-        manifest["catalogue"] = yaml.safe_load(cat_file.read_text(encoding="utf-8"))
+    faq_file = pdir / "faq.yaml"
+    if faq_file.exists():
+        manifest["faq"] = yaml.safe_load(faq_file.read_text(encoding="utf-8")) or []
     pack = Pack(**manifest)
     problems = [f"slot {s.name}: type must be one of {sorted(SLOT_TYPES)}" for s in pack.slots if s.type not in SLOT_TYPES]
     problems += [f"slot {s.name}: enum needs values" for s in pack.slots if s.type == "enum" and not s.values]
-    if pack.catalogue:
-        problems += pack.catalogue.problems()
-        cart = pack.slot(pack.cart_slot)
-        if cart is None or cart.type != "string":
-            problems.append(f"catalogue: needs a string slot named {pack.cart_slot} for the item list")
+    seen_q = set()
+    for n, item in enumerate(pack.faq, 1):
+        if not item.q.strip() or not item.a.strip():
+            problems.append(f"faq.yaml entry {n}: needs both q and a")
+        if item.q.strip().lower() in seen_q:
+            problems.append(f"faq.yaml entry {n}: the question is listed twice")
+        seen_q.add(item.q.strip().lower())
     if pack.shape not in ("order", "slot"):
         problems.append("shape must be 'order' or 'slot'")
     if pack.shape == "slot":

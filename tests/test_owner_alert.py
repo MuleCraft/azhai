@@ -14,7 +14,7 @@ from core.config import Settings  # noqa: E402
 from core.outbox import FulfillmentWorker, Outbox  # noqa: E402
 from core.packs import load_pack  # noqa: E402
 
-PACKS = ["water_can", "grocery", "puncture", "doctor", "car_service"]
+PACKS = ["water_can", "puncture", "doctor", "car_service"]
 
 
 def test_every_pack_alerts_the_owner_in_english():
@@ -44,8 +44,8 @@ def _settings(phones):
 def test_pack_number_wins_over_star():
     adapters = make_fulfillment(_settings("water_can=+911,*=+912"), load_pack("water_can"))
     assert adapters["owner"].phone == "+911"
-    assert make_fulfillment(_settings("water_can=+911,*=+912"), load_pack("grocery"))["owner"].phone == "+912"
-    assert make_fulfillment(_settings(""), load_pack("grocery"))["owner"].phone is None
+    assert make_fulfillment(_settings("water_can=+911,*=+912"), load_pack("puncture"))["owner"].phone == "+912"
+    assert make_fulfillment(_settings(""), load_pack("puncture"))["owner"].phone is None
 
 
 async def test_sends_to_the_owner_not_the_caller():

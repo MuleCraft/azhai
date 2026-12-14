@@ -2,7 +2,7 @@
 
 **An open-source multilingual voice helpline anyone can self-host on Twilio. Call in Tamil, Hindi, or English; no app, no internet.**
 
-Azhai (அழை, "to call") lets a local grocery, clinic or service shop run its own phone assistant. The engine is a product; each use case (water can order, doctor appointment, car service) is a config pack.
+Azhai (அழை, "to call") lets a local shop, clinic or service run its own phone assistant. The engine is a product; each use case (water can order, doctor appointment, car service) is a config pack.
 
 ## Status
 
@@ -34,10 +34,10 @@ Azhai (அழை, "to call") lets a local grocery, clinic or service shop run it
 - **The Sheet as a view (LLD §10):** doctor and car bookings stay in Postgres and are also copied into their own tab of
   the shop's Google Sheet by the `sheets` fulfillment adapter. Every Sheet tab has a `tenant_id` column and lookups
   only return that tenant's rows (LLD §13).
-- **Five services** as config on one engine: water cans, grocery (Sheets), mobile puncture repair (Sheets),
+- **Four services** as config on one engine: water cans (Sheets), mobile puncture repair (Sheets),
   doctor (Postgres; the caller picks the general physician or a specialist, and each specialist has their own
   calendar: `schedule.resource_slot` + `schedule.resources`) and car service/water wash (Postgres, sessions with room for 6 cars:
-  `schedule.capacity`). Date details can have a booking window (`max_days_ahead`, e.g. grocery up to 3 days).
+  `schedule.capacity`). Date details can have a booking window (`max_days_ahead`).
   All shop details are fictional demo data.
 
 Deploying (Fly.io, Singapore, always on) and one-command self-hosting: see [DEPLOY.md](DEPLOY.md).
@@ -112,9 +112,9 @@ Postgres tests run when `AZHAI_TEST_DATABASE_URL` points at an empty test databa
 
 Set `TWILIO_ACCOUNT_SID` and `TWILIO_PHONE_NUMBER`, then `SMS_ENABLED=1`. With `SMS_ENABLED=0`, the SMS text is only logged.
 
-**Grocery bill.** `packs/grocery/catalogue.yaml` is the shop's price list (item, Tamil name, pack sizes, prices, delivery rules). The agent saves the caller's items with the `price_order` tool, which works out each line, the delivery charge and the total in code (the AI never adds prices). The bill is read back on the call, saved in the Sheet (`items`, `item_total`, `delivery_charge`, `bill_total`) and sent in the customer's SMS and the owner alert. Items not on the list are kept with "price to confirm". Any shop pack can use this by adding a `catalogue.yaml`.
+**FAQ knowledge base.** Each service has a `faq.yaml` next to its `manifest.yaml`: plain question-and-answer pairs in English (timings, delivery area, fees, payment). The agent answers callers from it in their own language, in one or two sentences, and says honestly when the answer is not there instead of guessing. Edit the file and restart to change an answer.
 
-**The price list in the Sheet.** With Google Sheets set up, the price list lives in a `grocery_catalogue` tab (section, item, tamil_name, aliases, size, price, in_stock). On the first start it is created from `catalogue.yaml`; after that the shop owner edits prices, adds items or sets `in_stock` to No (a dropdown), and the app re-reads the tab every minute (`AZHAI_CATALOGUE_REFRESH`). Out-of-stock items are never promised. Bad rows are skipped with a warning, and if Google is down the last good list stays in use. Without a Sheet (`AZHAI_STORAGE=memory`), `catalogue.yaml` is used.
+**Checks before you commit.** `.\scripts\check.ps1` (Windows) or `scripts/check.sh` runs the same lint and tests as CI (`.github/workflows/ci.yml`). Add `-Full` / `--full` to also run the Postgres and Redis tests in throwaway Docker containers. Never point the tests at Supabase: they create and drop tables.
 
 **Test call without ISD.** If you cannot call the US number from your phone, let Twilio call you: `python scripts/call_me.py +91XXXXXXXXXX` (server and ngrok running; India on in Twilio's Voice Geographic Permissions). On such a call the app takes the customer's number from `To`, so returning callers and SMS work the same.
 

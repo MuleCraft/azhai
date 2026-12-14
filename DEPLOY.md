@@ -43,7 +43,7 @@ fly secrets list
 ```
 
 `AZHAI_SKIP_SIGNATURE` is not set, so every Twilio request is signature-checked (LLD §13).
-`AZHAI_STORAGE` is not set, so water cans, grocery and puncture go to the Sheet and doctor and car
+`AZHAI_STORAGE` is not set, so water cans and puncture go to the Sheet and doctor and car
 service to Postgres, as each pack's manifest says.
 
 **Redis (LLD §4):** with one machine, sessions can stay in memory (leave `REDIS_URL` unset). To run

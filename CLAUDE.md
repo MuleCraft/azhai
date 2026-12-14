@@ -26,7 +26,7 @@ the rules that keep the codebase clean.
 
 **The engine is a product; the use cases are config.**
 
-- A new use case (water can, grocery, doctor…) is a **pack** in `/packs` — never an
+- A new use case (water can, doctor, car service…) is a **pack** in `/packs` — never an
   edit to `/core`.
 - A new destination (a CRM, a webhook) is an **adapter** in `/adapters` — never an
   edit to `/core`.

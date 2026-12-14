@@ -1,7 +1,7 @@
-"""Grocery, mobile puncture and car service/wash: three more services as config on the same engine."""
+"""Mobile puncture and car service/wash: more services as config on the same engine."""
 import asyncio
 import os
-from datetime import datetime, timedelta
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
 os.environ["AZHAI_SKIP_SIGNATURE"] = "1"
@@ -16,56 +16,31 @@ from core.router import keyword_label  # noqa: E402
 from core.tools import ToolRuntime  # noqa: E402
 from core.turn_loop import Session  # noqa: E402
 
-ALL = ["water_can", "grocery", "puncture", "doctor", "car_service"]
+ALL = ["water_can", "puncture", "doctor", "car_service"]
 PACKS = [load_pack(p) for p in ALL]
 NOW = datetime(2026, 12, 10, 8, 0, tzinfo=ZoneInfo("Asia/Kolkata"))      # Thursday morning
 
 
-def test_all_five_services_load_with_menu_names_in_every_language():
+def test_all_services_load_with_menu_names_in_every_language():
     for p in PACKS:
         assert p.menu and all(p.menu.name.get(loc) for loc in ("en-IN", "ta-IN", "hi-IN")), p.id
         assert p.greeting_returning and p.statuses
 
 
 @pytest.mark.parametrize("said,service", [
-    ("I need 2 water cans", "water_can"), ("5 kg rice and 1 litre oil", "grocery"),
+    ("I need 2 water cans", "water_can"),
     ("my bike has a flat tyre", "puncture"), ("எனக்கு பஞ்சர் ஆயிடுச்சு", "puncture"),
     ("water wash for my car", "car_service"), ("கார் சர்வீஸ் பண்ணனும்", "car_service"),
-    ("I want to see a doctor", "doctor"), ("மளிகை சாமான் வேணும்", "grocery"),
+    ("I want to see a doctor", "doctor"),
 ])
-def test_keyword_routing_across_five_services(said, service):
+def test_keyword_routing_across_the_services(said, service):
     assert keyword_label(said, PACKS, ["ta-IN", "en-IN"]) == service
 
 
-def test_service_list_names_all_five():
+def test_service_list_names_all_four():
     q = CallMenu(PACKS, ["en-IN"]).question()
-    assert q == ("I can help you with water can delivery, grocery delivery, puncture repair, "
+    assert q == ("I can help you with water can delivery, puncture repair, "
                  "a doctor appointment and car service. What do you need today?")
-
-
-# ---- grocery
-
-async def test_grocery_delivery_date_is_today_to_three_days_ahead():
-    rt = ToolRuntime(load_pack("grocery"), MemoryStorage(), Outbox(), "t1")
-    s = Session("CA", "en-IN", rt.pack, caller="+919800000001")
-    today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
-    for bad in (today - timedelta(days=1), today + timedelta(days=4)):
-        r = await rt.run("collect_slots", {"delivery_date": bad.isoformat()}, s)
-        assert not r["ok"] and "up to 3 days ahead" in r["problems"][0]
-    r = await rt.run("collect_slots", {"customer_name": "Kavitha",
-                                       "address": "7 Anna Nagar", "delivery_date": (today + timedelta(days=1)).isoformat(),
-                                       "delivery_slot": "Evening"}, s)
-    assert r["ok"] and s.slots["delivery_slot"] == "evening"
-    r = await rt.run("price_order", {"items": [{"item": "Ponni raw rice", "size": "5 kg", "quantity": 1},
-                                               {"item": "Milk", "size": "500 ml", "quantity": 2}]}, s)
-    assert r["ok"] and r["missing"] == []
-    assert (await rt.run("create_request", {"caller_confirmed": True}, s))["reference"].startswith("GR")
-    assert "Ponni raw rice 5 kg x1 Rs300" in rt.outbox.items[0]["req"]["sms_text"]
-
-
-def test_order_services_with_a_date_get_todays_date_in_the_prompt():
-    assert "Today is" in Session("CA", "en-IN", load_pack("grocery")).history[0]["content"]
-    assert "Today is" not in Session("CA", "en-IN", load_pack("water_can")).history[0]["content"]
 
 
 # ---- puncture

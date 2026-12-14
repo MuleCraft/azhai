@@ -49,18 +49,6 @@ Appointments:
 - If create_request says the time was just taken, apologise and offer the nearest free times it gives.
 """
 
-# Extra rules for shop packs with a price list: the bill is worked out by price_order, never in your head.
-CART_RULES = """
-Items and the bill:
-- Save the item list only with price_order (not collect_slots). Send the whole list each time it changes.
-- Match what the caller says (Tamil or English) to the price list names and pack sizes; for "2 kg" of an item
-  sold in 1 kg packs, send size 2 kg and the tool works out the packs. Ask for the pack size when it is unclear.
-- Never add up prices yourself. Right after price_order, read the items back and say its say_total sentence
-  clearly (the total bill amount in rupees). Say the total bill amount again in the final read-back before
-  asking to confirm, and once more with the reference after the order is placed.
-- If price_order reports below_minimum, say so and ask whether they want to add something.
-"""
-
 # Returning caller (same phone number): offer back what they told us last time instead of asking again.
 RETURNING_RULES = """
 Returning caller: this phone number has used the service before. From their last request ({ref}, {when}):
@@ -103,12 +91,11 @@ class Session:
     fixed_language: bool = False                               # chosen in the menu: reply only in it
     control: List[Dict[str, Any]] = field(default_factory=list)  # messages for Twilio from tools (language switch)
     misunderstood: int = 0                                     # US-6: unclear turns in a row (English fallback)
-    say_total: str = ""                                        # shop packs: the bill total as price_order worded it
     lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
     # ---- saved to the session store after every step (US-1: the core keeps nothing in memory only)
     SAVED = ("call_sid", "locale", "history", "caller", "slots", "refs", "ending", "end_reason",
-             "interrupted", "heard", "recalled", "fixed_language", "misunderstood", "say_total")
+             "interrupted", "heard", "recalled", "fixed_language", "misunderstood")
 
     def set_language(self, locale: str) -> None:
         """Switch the call language: the system prompt's language rule follows (US-6)."""
@@ -136,14 +123,12 @@ class Session:
 
     def __post_init__(self) -> None:
         slot_lines = "\n".join(f"- {s.name}{'' if s.required else ' (optional)'}: {s.prompt}"
-                               + (" [save with price_order]" if self.pack.catalogue and s.name == self.pack.cart_slot
-                                  else "")
                                + (f" [one of: {', '.join(s.values)}]" if s.values else "") for s in self.pack.slots)
         prompt = self.pack.system_prompt + "\n" + ENGINE_RULES + slot_lines
-        if self.pack.catalogue:      # the price list as it is now (the Sheet tab may have changed it)
-            prompt += self.pack.catalogue.prompt_text() + "\n" + CART_RULES
+        from .packs import faq_prompt
+        prompt += faq_prompt(self.pack.faq)
         sc = self.pack.schedule if self.pack.shape == "slot" else None
-        if not sc and any(sl.type == "date" for sl in self.pack.slots):    # e.g. a grocery delivery date
+        if not sc and any(sl.type == "date" for sl in self.pack.slots):    # e.g. a delivery date
             from zoneinfo import ZoneInfo
             from .packs import DEFAULT_TIMEZONE
             now = datetime.now(ZoneInfo(DEFAULT_TIMEZONE))
@@ -178,7 +163,7 @@ class Session:
 
 def speak_seconds(text: str) -> float:
     """Rough time for TTS to say `text`: the silence timer starts after it, and the goodbye waits for it.
-    No low cap: a long reply (free times, a grocery bill) can take 20 seconds or more to say."""
+    No low cap: a long reply (free times, a list of options) can take 20 seconds or more to say."""
     return min(60.0, 0.8 + len(text or "") * 0.065)
 
 
