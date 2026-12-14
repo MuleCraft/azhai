@@ -178,3 +178,9 @@ def test_names_never_loop_and_names_never_switch_the_language():
     prompt = Session("CA", "en-IN", load_pack("water_can"), fixed_language=True).history[0]["content"]
     assert "ask for it at most twice" in prompt
     assert "A Tamil, Hindi or English name, place or word is never such a\nrequest" in prompt
+
+
+def test_the_ai_reads_tamil_letter_english_by_sound():
+    prompt = Session("CA", "ta-IN", load_pack("doctor")).history[0]["content"]
+    assert "வெட்னஸ்டே/வெண்ணஸ்டே/புதன் = Wednesday" in prompt
+    assert "ஈவினிங்/சாயங்காலம் = evening" in prompt and "confirm it in one short question" in prompt
