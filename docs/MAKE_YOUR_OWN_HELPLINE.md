@@ -78,6 +78,7 @@ owner_sms: "New admission enquiry {{ref}}: {{class}}, visit {{visit_date}}. {{pa
 | Field | Meaning |
 |---|---|
 | `type` | `string` (default), `integer` (`min`, `max`), `enum` (`values`), `date` (`max_days_ahead`), `time` |
+| `aliases` (enum) | everyday words for each value, in any language, and common mishearings: `aliases: { scooter: [scooty, activa, ஸ்கூட்டி] }`; the caller's word is saved as the value |
 | `required: false` | the agent may skip it |
 | `remember: true` | a returning caller is offered their last value ("Same address as last time?") |
 | `{{name}}` in texts | the value the caller gave; `{{ref}}` is the reference, `{{caller}}` their number |

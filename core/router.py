@@ -70,6 +70,13 @@ class ServiceRouter:
                                     languages=", ".join(languages) or "none")
 
     async def route(self, utterance: str) -> str:
+        # Clear words ("water can", "doctor", "Tamil") are routed at once by keyword: no model round trip,
+        # so the caller is not kept waiting. The model is asked only when the keywords cannot tell.
+        quick = keyword_label(utterance, self.packs, self.languages)
+        if quick != "unclear":
+            log.info("routed -> %s (keywords)", quick)
+            return quick
+
         async def ask() -> str:
             parts = []
             msgs = [{"role": "system", "content": self.system}, {"role": "user", "content": utterance}]

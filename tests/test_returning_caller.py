@@ -85,7 +85,7 @@ def test_menu_skips_the_language_question_for_a_returning_caller():
     m = CallMenu([WATER, DOCTOR], ["ta-IN", "en-IN"], returning_locale="ta-IN")
     switch, ask = m.opening().messages
     assert switch == {"type": "language", "ttsLanguage": "ta-IN", "transcriptionLanguage": "ta-IN"}
-    assert ask["token"] == "மீண்டும் வருக! நான் அழை, ஒரு AI உதவியாளர். தண்ணீர் கேன் மற்றும் டாக்டர் அப்பாயின்ட்மென்ட் ஆகியவற்றில் உங்களுக்கு உதவ முடியும். இன்று உங்களுக்கு என்ன வேண்டும்?"
+    assert ask["token"] == "மறுபடியும் வணக்கம்! நான் அழை, ஒரு AI அசிஸ்டன்ட். வாட்டர் கேன், டாக்டர் அப்பாயின்ட்மென்ட், இதுக்கெல்லாம் நான் ஹெல்ப் பண்ணுவேன். உங்களுக்கு என்ன வேணும்?"
 
 
 def test_returning_caller_prompt_asks_for_one_read_back_and_greeting_by_name():
@@ -141,15 +141,15 @@ def test_menu_call_from_a_known_number_starts_in_their_language(monkeypatch):
     import asyncio
     monkeypatch.setenv("AZHAI_PACK", "water_can,doctor")
     monkeypatch.setenv("AZHAI_STORAGE", "memory")
-    llm = ScriptedLLM(["water_can"], ["வணக்கம் Lakshmi! 3 கேன், 5 Gandhi Street-க்கு. சரியா?"])
+    llm = ScriptedLLM(["வணக்கம் Lakshmi! 3 கேன், 5 Gandhi Street-க்கு. சரியா?"])   # routed by keyword
     monkeypatch.setattr(core_app, "make_llm", lambda settings: llm)
     app = core_app.create_app()
     asyncio.run(seed(app, "water_can", customer_name="Lakshmi", quantity=2, address="5 Gandhi Street"))
     with TestClient(app) as client, client.websocket_connect("/ws") as ws:
         ws.send_text(json.dumps({"type": "setup", "callSid": "CA3", "from": LAKSHMI}))
         assert json.loads(ws.receive_text())["ttsLanguage"] == "ta-IN"
-        assert json.loads(ws.receive_text())["token"].startswith("மீண்டும் வருக! நான் அழை, ஒரு AI உதவியாளர்.")
+        assert json.loads(ws.receive_text())["token"].startswith("மறுபடியும் வணக்கம்! நான் அழை, ஒரு AI அசிஸ்டன்ட்.")
         ws.send_text(json.dumps({"type": "prompt", "voicePrompt": "3 கேன் வேணும்", "last": True}))
         assert json.loads(ws.receive_text())["token"].startswith("வணக்கம் Lakshmi!")
-    system = llm.calls[1]["messages"][0]["content"]
+    system = llm.calls[0]["messages"][0]["content"]
     assert "- address: 5 Gandhi Street" in system and "Greet them by name" in system

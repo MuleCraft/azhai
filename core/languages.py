@@ -15,7 +15,7 @@ LANGUAGES: Dict[str, Dict] = {
         "name": "Tamil",
         "tts": "Google", "stt": "Google", "model": "long",
         "words": ["tamil", "thamizh", "tamizh", "thamil", "தமிழ்"],
-        "choose": "வணக்கம்! அழைத்ததற்கு நன்றி. தமிழில் பேச {key} அழுத்தவும், அல்லது 'தமிழ்' என்று சொல்லவும்.",
+        "choose": "வணக்கம்! கால் பண்ணதுக்கு நன்றி. தமிழ்ல பேச {key} அழுத்துங்க, இல்லனா 'தமிழ்'னு சொல்லுங்க.",
     },
     "en-IN": {
         "name": "English",

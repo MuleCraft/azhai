@@ -24,7 +24,13 @@ slots:
   - { name: patient_name, prompt: "Who is the appointment for (patient's name)?", remember: true }
   # Which doctor: each specialty has its own calendar (schedule.resources below).
   - { name: specialty, prompt: "Which doctor: general physician, or a specialist (cardiology, orthopaedics, paediatrics, gynaecology, dermatology)?",
-      type: enum, values: [general physician, cardiology, orthopaedics, paediatrics, gynaecology, dermatology] }
+      type: enum, values: [general physician, cardiology, orthopaedics, paediatrics, gynaecology, dermatology],
+      aliases: { general physician: [general, general doctor, family doctor, GP, normal doctor, ஜெனரல் டாக்டர், सामान्य डॉक्टर],
+                 cardiology: [cardiologist, heart doctor, heart specialist, ஹார்ட் டாக்டர், இதய டாக்டர், दिल का डॉक्टर],
+                 orthopaedics: [ortho, orthopedic, bone doctor, ஆர்த்தோ, எலும்பு டாக்டர், हड्डी का डॉक्टर],
+                 paediatrics: [pediatrics, paediatrician, pediatrician, child doctor, kids doctor, குழந்தை டாக்டர், बच्चों का डॉक्टर],
+                 gynaecology: [gynecology, gynaecologist, gynecologist, gynec, lady doctor, லேடி டாக்டர், महिला डॉक्टर],
+                 dermatology: [dermatologist, skin doctor, skin specialist, ஸ்கின் டாக்டர், தோல் டாக்டர், स्किन डॉक्टर] } }
   - { name: appointment_date, prompt: "Which day?", type: date }
   - { name: appointment_time, prompt: "What time?", type: time }
 

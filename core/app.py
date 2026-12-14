@@ -136,7 +136,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     # Our own INFO lines (call started, order captured, SMS) next to uvicorn's. No PII in them.
     logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO").upper(),
-                        format="%(levelname)s:     %(name)s  %(message)s")
+                        format="%(asctime)s %(levelname)s %(name)s  %(message)s", datefmt="%H:%M:%S")
     packs = [load_pack(p) for p in pack_ids(settings)]
     if not packs:
         raise RuntimeError("AZHAI_PACK names no pack")

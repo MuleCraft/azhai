@@ -119,3 +119,52 @@ async def test_postgres_capacity_race():
         assert await store.pool.fetchval("SELECT count(*) FROM slot_reservations") == 6
     finally:
         await store.stop()
+
+
+async def test_clear_words_are_routed_without_asking_the_model():
+    from core.router import ServiceRouter
+
+    class NoModel:
+        async def stream_chat(self, messages, tools=None):
+            raise AssertionError("the model should not be asked")
+            yield
+
+    router = ServiceRouter(NoModel(), PACKS, ["ta-IN", "en-IN"])
+    assert await router.route("வாட்டர் கேன் புக் பண்ணணும்") == "water_can"
+    assert await router.route("I want to see a doctor") == "doctor"
+    assert await router.route("Tamil") == "language:ta-IN"
+
+
+@pytest.mark.parametrize("said,saved", [
+    ("Scooty", "scooter"), ("கூட்டி", "scooter"), ("ஸ்கூட்டி", "scooter"), ("activa", "scooter"),
+    ("two wheeler", "bike"), ("பைக்", "bike"), ("ஆட்டோ", "auto"), ("Car", "car"),
+])
+def test_everyday_words_for_a_choice_are_saved_as_the_value(said, saved):
+    assert load_pack("puncture").slot("vehicle_type").validate_value(said) == (saved, None)
+
+
+def test_an_unknown_word_asks_the_model_to_map_it():
+    v, problem = load_pack("puncture").slot("vehicle_type").validate_value("lorry")
+    assert v is None and "map what the caller said to the closest one" in problem
+
+
+def test_aliases_are_in_the_prompt_and_the_tool():
+    pack = load_pack("puncture")
+    prompt = Session("CA", "ta-IN", pack).history[0]["content"]
+    assert "scooter = scooty" in prompt and "a scooty is a scooter" in prompt
+    schema = pack.slot("vehicle_type").json_schema()
+    assert schema["enum"] == ["bike", "scooter", "auto", "car"] and "scooty" in schema["description"]
+    assert load_pack("doctor").slot("specialty").validate_value("heart doctor") == ("cardiology", None)
+    assert load_pack("car_service").slot("service_kind").validate_value("வாஷ்") == ("water_wash", None)
+
+
+def test_an_alias_for_an_unknown_value_is_refused(tmp_path, monkeypatch):
+    import shutil
+    import core.packs as packs
+    src = packs.PACKS_DIR / "puncture"
+    shutil.copytree(src, tmp_path / "puncture")
+    m = tmp_path / "puncture" / "manifest.yaml"
+    m.write_text(m.read_text(encoding="utf-8").replace("car: [four wheeler", "lorry: [four wheeler"), encoding="utf-8")
+    monkeypatch.setattr(packs, "PACKS_DIR", tmp_path)
+    with pytest.raises(Exception, match="alias for unknown value lorry"):
+        packs.load_pack("puncture")

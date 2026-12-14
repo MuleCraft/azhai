@@ -43,7 +43,7 @@ def test_last_question_and_reprompt_text():
     assert last_question("Two cans, noted. What name should the order be under?") == \
         "What name should the order be under?"
     assert last_question("Your order is placed.") == ""
-    assert reprompt("ta-IN", "சரி. உங்கள் பெயர் என்ன?") == "நீங்கள் இன்னும் லைனில் இருக்கிறீர்களா? உங்கள் பெயர் என்ன?"
+    assert reprompt("ta-IN", "சரி. உங்கள் பெயர் என்ன?") == "லைன்ல இருக்கீங்களா? உங்கள் பெயர் என்ன?"
 
 
 def test_silence_reprompts_twice_then_says_goodbye_and_ends(make):

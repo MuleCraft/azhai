@@ -5,6 +5,7 @@ import asyncio
 from datetime import datetime
 import json
 import logging
+import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
@@ -23,6 +24,9 @@ How to take the request (tools):
 - Ask for one missing detail at a time. Use what the caller already said.
 - If what you heard is unclear or seems misheard, ask the caller to repeat it. Never guess a name, a number,
   a date or an address.
+- For a choice, map what the caller says to the closest allowed value, including everyday words and words the
+  phone line slightly misheard (a scooty is a scooter, a two-wheeler is a bike). If you are not sure, ask
+  "Is it a scooter?" instead of repeating the whole question.
 - Never ask the caller to spell anything letter by letter: phone speech recognition cannot hear single
   letters. Take a name as you heard it, say it back once ("Kavitha, is that right?"), and if they correct
   it, use the corrected words they say.
@@ -32,6 +36,12 @@ How to take the request (tools):
   help with this service here, then go back to your last question.
 - Save details in the form the tool asks for (English letters for names and addresses), but always speak to
   the caller in their language, including when you read saved details back.
+- Callers mix Tamil or Hindi with English words all the time ("water can venum", "appointment book pannanum",
+  "address sollren"). That is normal speech: understand it, and never ask them to speak "proper" Tamil or Hindi.
+- Reply the way people talk on the phone: simple, everyday spoken Tamil or Hindi, using the English words people
+  commonly use (water can, appointment, doctor, address, booking, time, SMS) instead of formal or literary words.
+  In Tamil or Hindi replies, write those English words in that script (வாட்டர் கேன், அப்பாயின்ட்மென்ட்,
+  वॉटर कैन) so the voice says them naturally.
 - When nothing required is missing, read all the details back in one or two sentences and ask to confirm.
   Only after a clear yes, call create_request with caller_confirmed true.
 - After it succeeds, say the reference one character at a time and that an SMS confirmation is coming.
@@ -123,7 +133,8 @@ class Session:
 
     def __post_init__(self) -> None:
         slot_lines = "\n".join(f"- {s.name}{'' if s.required else ' (optional)'}: {s.prompt}"
-                               + (f" [one of: {', '.join(s.values)}]" if s.values else "") for s in self.pack.slots)
+                               + (f" [one of: {', '.join(s.values)}]" if s.values else "") + s.alias_hint()
+                               for s in self.pack.slots)
         prompt = self.pack.system_prompt + "\n" + ENGINE_RULES + slot_lines
         from .packs import faq_prompt
         prompt += faq_prompt(self.pack.faq)
@@ -179,6 +190,23 @@ async def _apply_tools(session: Session, text: str, calls: List[ToolCall], runti
         session.history.append({"role": "tool", "tool_call_id": c.id, "content": json.dumps(result, ensure_ascii=False)})
 
 
+# Tools whose result the model does not need to talk about when all went well (it already said its next
+# question in the same reply). Their success ends the turn without a second model round trip.
+QUIET_TOOLS = {"collect_slots"}
+
+
+def _quiet_success(session: Session, text: str, calls: List[ToolCall]) -> bool:
+    """True when this round already asked the caller something and every tool succeeded quietly:
+    then a second model round would only add a delay of one more round trip before the caller hears anything."""
+    if not text.strip().endswith("?") or any(c.name not in QUIET_TOOLS for c in calls):
+        return False
+    results = [m for m in session.history[-len(calls):] if m.get("role") == "tool"]
+    try:
+        return len(results) == len(calls) and all(json.loads(m["content"]).get("ok") for m in results)
+    except (ValueError, TypeError):
+        return False
+
+
 async def run_turn(session: Session, utterance: str, llm: LLMClient, send: Send,
                    runtime: Any = None, end_delay: Callable[[str], float] = speak_seconds) -> None:
     """Stream one assistant reply, running tools between rounds. Safe to cancel on caller interrupt:
@@ -190,8 +218,10 @@ async def run_turn(session: Session, utterance: str, llm: LLMClient, send: Send,
         session.history.append({"role": "user", "content": utterance})
         tools = runtime.definitions() if runtime else None
         spoken: List[str] = []
+        t0, first, rounds = time.monotonic(), None, 0
         try:
             for _ in range(MAX_TOOL_ROUNDS):
+                rounds += 1
                 reply: List[str] = []
                 calls: List[ToolCall] = []
                 try:
@@ -199,6 +229,8 @@ async def run_turn(session: Session, utterance: str, llm: LLMClient, send: Send,
                         if isinstance(ev, ToolCall):
                             calls.append(ev)
                         else:
+                            if first is None and ev.strip():
+                                first = time.monotonic() - t0
                             reply.append(ev)
                             await send({"type": "text", "token": ev, "last": False})
                 except asyncio.CancelledError:
@@ -220,7 +252,7 @@ async def run_turn(session: Session, utterance: str, llm: LLMClient, send: Send,
                     raise
                 while session.control:                 # e.g. a language switch, before the next words
                     await send(session.control.pop(0))
-                if session.ending:
+                if session.ending or _quiet_success(session, text, calls):
                     break
         except asyncio.CancelledError:
             raise
@@ -234,6 +266,8 @@ async def run_turn(session: Session, utterance: str, llm: LLMClient, send: Send,
             session.history.append({"role": "assistant", "content": sorry})
             spoken.append(sorry)
         await send({"type": "text", "token": "", "last": True})
+        log.info("turn: first words after %s, done in %.1fs, %d AI round%s",
+                 f"{first:.1f}s" if first is not None else "-", time.monotonic() - t0, rounds, "" if rounds == 1 else "s")
     if session.ending:
         await asyncio.sleep(end_delay("".join(spoken)))       # let the goodbye finish playing
         await send({"type": "end", "handoffData": json.dumps({"reason": session.end_reason})})

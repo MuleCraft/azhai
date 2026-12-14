@@ -19,8 +19,8 @@ statuses: ["In progress", "Completed"]
 
 # How the call menu names this service (when one number serves several packs).
 menu:
-  name: { en-IN: "water can delivery", ta-IN: "தண்ணீர் கேன்", hi-IN: "पानी का कैन" }
-  keywords: [water, cans, water can, thanni, தண்ணீர், கேன், தண்ணி, पानी]
+  name: { en-IN: "water can delivery", ta-IN: "வாட்டர் கேன்", hi-IN: "पानी का कैन" }
+  keywords: [water, cans, water can, thanni, தண்ணீர், கேன், தண்ணி, வாட்டர், वॉटर, पानी]
   description: "home delivery of 20 litre drinking water cans"
 
 # US-3: the agent collects these through the collect_slots tool; types and limits are checked by the engine.

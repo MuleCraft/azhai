@@ -50,6 +50,9 @@ class Slot(BaseModel):
     min: Optional[int] = None        # integer
     max: Optional[int] = None
     values: Optional[List[str]] = None   # enum
+    # enum: the everyday words for each value, in any language, and common mishearings on a phone line
+    # ({scooter: [scooty, activa, ஸ்கூட்டி]}). The caller's word is saved as the value it stands for.
+    aliases: Dict[str, List[str]] = {}
     max_days_ahead: Optional[int] = None  # date: from today up to this many days ahead (shop time zone)
     remember: bool = False           # offer it back to a returning caller (name, address), never quantities or times
 
@@ -60,10 +63,25 @@ class Slot(BaseModel):
             return {"type": "string", "description": self.prompt + " Format YYYY-MM-DD."}
         if self.type == "time":
             return {"type": "string", "description": self.prompt + " Format HH:MM, 24-hour."}
-        s: Dict[str, Any] = {"type": "string", "description": self.prompt}
+        s: Dict[str, Any] = {"type": "string", "description": self.prompt + self.alias_hint()}
         if self.type == "enum" and self.values:
             s["enum"] = self.values
         return s
+
+    def alias_hint(self) -> str:
+        """' Callers also say: scooter = scooty, activa, ஸ்கூட்டி.' (for the model; empty without aliases)"""
+        if self.type != "enum" or not self.aliases:
+            return ""
+        return " Callers also say: " + "; ".join(f"{v} = {', '.join(a)}" for v, a in self.aliases.items()) + "."
+
+    def canonical(self, raw: str) -> Optional[str]:
+        """The allowed value the caller's word stands for: the value itself or one of its aliases."""
+        word = " ".join(str(raw).strip().lower().replace("_", " ").split())
+        for v in self.values or []:
+            names = [v] + list(self.aliases.get(v, []))
+            if any(word == " ".join(n.lower().replace("_", " ").split()) for n in names):
+                return v.lower()
+        return None
 
     def validate_value(self, raw: Any) -> Tuple[Any, Optional[str]]:
         """Return (clean value, problem). The problem is a short sentence the model can act on."""
@@ -93,9 +111,9 @@ class Slot(BaseModel):
             t = parse_time(raw)
             return (t, None) if t else (None, f"{self.name} must be a time like 10:15 or 17:30")
         if self.type == "enum":
-            v = str(raw).strip().lower()
-            allowed = [x.lower() for x in (self.values or [])]
-            return (v, None) if v in allowed else (None, f"{self.name} must be one of: {', '.join(self.values or [])}")
+            v = self.canonical(raw)
+            return (v, None) if v else (None, f"{self.name} must be one of: {', '.join(self.values or [])}"
+                                                 + "; map what the caller said to the closest one, or ask")
         v = str(raw).strip()
         return (v, None) if len(v) <= 300 else (None, f"{self.name} is too long")
 
@@ -302,6 +320,8 @@ def load_pack(pack_id: str) -> Pack:
     pack = Pack(**manifest)
     problems = [f"slot {s.name}: type must be one of {sorted(SLOT_TYPES)}" for s in pack.slots if s.type not in SLOT_TYPES]
     problems += [f"slot {s.name}: enum needs values" for s in pack.slots if s.type == "enum" and not s.values]
+    problems += [f"slot {s.name}: alias for unknown value {k}" for s in pack.slots
+                 for k in s.aliases if k not in (s.values or [])]
     seen_q = set()
     for n, item in enumerate(pack.faq, 1):
         if not item.q.strip() or not item.a.strip():

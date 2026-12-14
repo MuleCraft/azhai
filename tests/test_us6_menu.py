@@ -38,7 +38,7 @@ def test_language_then_a_greeting_question_that_names_our_services():
     m = CallMenu(PACKS, LANGS)
     switch, ask = m.on_digit("1").messages
     assert switch == {"type": "language", "ttsLanguage": "ta-IN", "transcriptionLanguage": "ta-IN"}
-    assert ask["token"] == "நான் அழை, ஒரு AI உதவியாளர். தண்ணீர் கேன் மற்றும் டாக்டர் அப்பாயின்ட்மென்ட் ஆகியவற்றில் உங்களுக்கு உதவ முடியும். இன்று உங்களுக்கு என்ன வேண்டும்?"
+    assert ask["token"] == "நான் அழை, ஒரு AI அசிஸ்டன்ட். வாட்டர் கேன், டாக்டர் அப்பாயின்ட்மென்ட், இதுக்கெல்லாம் நான் ஹெல்ப் பண்ணுவேன். உங்களுக்கு என்ன வேணும்?"
     assert not any(ch.isdigit() for ch in ask["token"])
 
 
@@ -71,7 +71,7 @@ async def test_tamil_unclear_then_english_fallback_then_polite_end():
     m = CallMenu(PACKS, LANGS)
     m.on_digit("1")
     step = await m.on_speech("ம்ம்", router_says("unclear"))
-    assert step.messages[0]["token"].startswith("மன்னிக்கவும், சரியாகக் கேட்கவில்லை. எங்களிடம் தண்ணீர் கேன் அல்லது")
+    assert step.messages[0]["token"].startswith("சாரி, சரியா கேக்கல. எங்ககிட்ட வாட்டர் கேன், இல்லனா")
     switch, line = (await m.on_speech("?", router_says("unclear"))).messages        # US-6: English fallback
     assert switch == {"type": "language", "ttsLanguage": "en-IN", "transcriptionLanguage": "en-IN"}
     assert line["token"].startswith("Sorry, I'm having trouble understanding. Let's continue in English. We can help")
@@ -152,7 +152,7 @@ async def test_router_uses_the_model_and_falls_back_to_keywords():
 def app(monkeypatch):
     monkeypatch.setenv("AZHAI_PACK", "water_can,doctor")
     monkeypatch.setenv("AZHAI_STORAGE", "memory")
-    llm = ScriptedLLM(["water_can"], ["சரி, 2 கேன். ஆர்டர் எந்த பெயரில்?"])
+    llm = ScriptedLLM(["சரி, 2 கேன். ஆர்டர் எந்த பெயரில்?"])          # "கேன்" routes by keyword: no router call
     monkeypatch.setattr(core_app, "make_llm", lambda settings: llm)
     a = core_app.create_app()
     a.state.llm = llm
@@ -172,10 +172,10 @@ def test_full_call_goes_straight_into_the_service_with_the_callers_words(app):
         assert [json.loads(ws.receive_text())["lang"] for _ in range(2)] == ["ta-IN", "en-IN"]
         ws.send_text(json.dumps({"type": "dtmf", "digit": "1"}))
         assert json.loads(ws.receive_text())["type"] == "language"
-        assert json.loads(ws.receive_text())["token"] == "நான் அழை, ஒரு AI உதவியாளர். தண்ணீர் கேன் மற்றும் டாக்டர் அப்பாயின்ட்மென்ட் ஆகியவற்றில் உங்களுக்கு உதவ முடியும். இன்று உங்களுக்கு என்ன வேண்டும்?"
+        assert json.loads(ws.receive_text())["token"] == "நான் அழை, ஒரு AI அசிஸ்டன்ட். வாட்டர் கேன், டாக்டர் அப்பாயின்ட்மென்ட், இதுக்கெல்லாம் நான் ஹெல்ப் பண்ணுவேன். உங்களுக்கு என்ன வேணும்?"
         ws.send_text(json.dumps({"type": "prompt", "voicePrompt": "2 தண்ணீர் கேன் வேணும்", "last": True}))
         assert json.loads(ws.receive_text())["token"] == "சரி, 2 கேன். ஆர்டர் எந்த பெயரில்?"
-    pack_call = app.state.llm.calls[1]
+    pack_call = app.state.llm.calls[0]
     assert "collect_slots" in pack_call["tools"] and "find_free_slots" not in pack_call["tools"]
     assert "Call language: Tamil" in pack_call["messages"][0]["content"]
     assert pack_call["messages"][-1] == {"role": "user", "content": "2 தண்ணீர் கேன் வேணும்"}
@@ -200,10 +200,10 @@ def test_every_opening_thanks_the_caller_and_says_it_is_an_ai():
     assert back.startswith("Welcome back! I'm Azhai, an AI assistant.")
     menu = CallMenu(PACKS, ["ta-IN", "en-IN"])
     first = [m["token"] for m in menu.opening().messages]
-    assert first[0].startswith("வணக்கம்! அழைத்ததற்கு நன்றி.") and first[1].startswith("Thanks for calling!")
+    assert first[0].startswith("வணக்கம்! கால் பண்ணதுக்கு நன்றி.") and first[1].startswith("Thanks for calling!")
     after = menu.on_digit("1").messages[-1]["token"]
-    assert after.startswith("நான் அழை, ஒரு AI உதவியாளர்.")          # thanked already: just the introduction
-    assert after.endswith("இன்று உங்களுக்கு என்ன வேண்டும்?")          # ends on the question
+    assert after.startswith("நான் அழை, ஒரு AI அசிஸ்டன்ட்.")          # thanked already: just the introduction
+    assert after.endswith("உங்களுக்கு என்ன வேணும்?")          # ends on the question
 
 
 def test_assistant_name_can_be_changed():
@@ -225,3 +225,18 @@ def test_debug_transcripts_are_off_unless_asked(monkeypatch):
     from core.config import Settings
     monkeypatch.delenv("AZHAI_DEBUG_TRANSCRIPTS", raising=False)
     assert Settings().debug_transcripts is False
+
+
+def test_tamil_lines_are_everyday_spoken_tamil():
+    from core.menu import TEXT
+    from core.silence import TEXT as SILENCE
+    spoken = " ".join(TEXT["ta"].values()) + " ".join(SILENCE["ta"].values())
+    for formal in ("அழைத்ததற்கு", "ஆகியவற்றில்", "வேண்டும்", "மன்னிக்கவும்", "இருக்கிறீர்களா", "உதவியாளர்"):
+        assert formal not in spoken, formal
+    assert load_pack("water_can").menu.name["ta-IN"] == "வாட்டர் கேன்"
+
+
+def test_the_ai_is_told_tanglish_is_normal_speech():
+    from core.turn_loop import Session
+    prompt = Session("CA", "ta-IN", load_pack("water_can")).history[0]["content"]
+    assert "never ask them to speak \"proper\" Tamil or Hindi" in prompt and "வாட்டர் கேன்" in prompt

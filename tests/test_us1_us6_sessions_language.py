@@ -133,7 +133,7 @@ def test_boot_fails_fast_when_redis_is_unreachable(make):
 # ---- US-6
 
 def test_caller_can_switch_language_mid_order(make):
-    app = make("water_can,doctor", ["water_can"],
+    app = make("water_can,doctor",                                       # "water can" routes by keyword
                [("switch_language", {"locale": "en-IN"})], ["Sure. How many cans would you like?"])
     with TestClient(app) as client, client.websocket_connect("/ws") as ws:
         ws.send_text(json.dumps({"type": "setup", "callSid": "CA7", "from": "+919800000007"}))
@@ -168,7 +168,7 @@ def test_repeated_empty_speech_in_tamil_falls_back_to_english(make):
         say(ws, "தண்ணீர் கேன் வேணும்")
         reply(ws)
         say(ws, "")
-        assert reply(ws)[0] == "மன்னிக்கவும், சரியாகக் கேட்கவில்லை. மீண்டும் சொல்ல முடியுமா?"
+        assert reply(ws)[0] == "சாரி, சரியா கேக்கல. இன்னொரு தடவை சொல்லுங்க."
         say(ws, "")
         text, other = reply(ws)
     assert other == [{"type": "language", "ttsLanguage": "en-IN", "transcriptionLanguage": "en-IN"}]

@@ -22,10 +22,16 @@ menu:
 
 slots:
   - { name: customer_name, prompt: "What is your name?", remember: true }
-  - { name: vehicle_type, prompt: "Is it a bike, scooter, auto or car?", type: enum, values: [bike, scooter, auto, car] }
+  - { name: vehicle_type, prompt: "Is it a bike, scooter, auto or car?", type: enum, values: [bike, scooter, auto, car],
+      aliases: { bike: [motorbike, motorcycle, two wheeler, two-wheeler, bullet, splendor, பைக், டூ வீலர், बाइक],
+                 scooter: [scooty, scooty pep, activa, jupiter, ஸ்கூட்டி, ஸ்கூட்டர், கூட்டி, स्कूटी, स्कूटर],
+                 auto: [auto rickshaw, rickshaw, three wheeler, ஆட்டோ, ऑटो],
+                 car: [four wheeler, jeep, கார், कार] } }
   # Not remembered: the vehicle is somewhere new each time.
   - { name: location, prompt: "Where exactly is the vehicle now, with a landmark?" }
-  - { name: when, prompt: "Do you need the mechanic now, or later today?", type: enum, values: [now, later_today] }
+  - { name: when, prompt: "Do you need the mechanic now, or later today?", type: enum, values: [now, later_today],
+      aliases: { now: [right now, immediately, urgent, ippo, ippove, இப்போ, இப்பவே, உடனே, अभी, तुरंत],
+                 later_today: [later, evening, afternoon, apram, அப்புறம், சாயங்காலம், बाद में, शाम को] } }
   - { name: notes, prompt: "Anything else, like tubeless tyre or front or back wheel?", required: false }
 
 shape: order

@@ -23,7 +23,10 @@ menu:
 slots:
   - { name: customer_name, prompt: "What name should the booking be under?", remember: true }
   - { name: car_model, prompt: "Which car is it (make and model, e.g. Maruti Swift)?", remember: true }
-  - { name: service_kind, prompt: "Water wash, general service, or both?", type: enum, values: [water_wash, general_service, both] }
+  - { name: service_kind, prompt: "Water wash, general service, or both?", type: enum, values: [water_wash, general_service, both],
+      aliases: { water_wash: [wash, car wash, washing, water service, வாஷ், வாட்டர் வாஷ், वॉश],
+                 general_service: [service, servicing, full service, checkup, சர்வீஸ், சர்வீசிங், सर्विस],
+                 both: [wash and service, service and wash, rendum, ரெண்டும், दोनों] } }
   - { name: appointment_date, prompt: "Which day?", type: date }
   # A session start time: 09:00 is the morning session, 14:00 the evening session.
   - { name: appointment_time, prompt: "Morning session (from 9 am) or evening session (from 2 pm)?", type: time }

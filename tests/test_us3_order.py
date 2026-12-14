@@ -47,7 +47,7 @@ def test_full_order_call(monkeypatch):
         ["Sure. ", "What name should the order be under?"],
         [("collect_slots", {"customer_name": "Lakshmi", "quantity": "2", "address": "5 Gandhi Street, near the bus stand"}),
          "Two cans for Lakshmi to 5 Gandhi Street. Shall I place the order?"],
-        [],                                                     # nothing more after the tool result
+        # (no second round: the question was already asked and the details saved fine)
         [("create_request", {"caller_confirmed": True})],
         ["Done. Your reference is on its way by SMS."],
         ["Thank you, goodbye!", ("end_call", {"reason": "completed"})],
@@ -68,7 +68,7 @@ def test_full_order_call(monkeypatch):
         [row] = app.state.storage.rows.values()
         assert row["payload"] == {"customer_name": "Lakshmi", "quantity": 2, "address": "5 Gandhi Street, near the bus stand"}
         assert row["caller"] == "+919800000001" and row["status"] == "In progress" and row["ref"].startswith("WC")
-        result = json.loads(llm.calls[4]["messages"][-1]["content"])
+        result = json.loads(llm.calls[3]["messages"][-1]["content"])
         assert result["reference"] == row["ref"] and result["reference_spoken"] == " ".join(row["ref"])
 
         say(ws, "That's all, bye")
@@ -197,3 +197,33 @@ async def test_hindi_is_refused_too_and_the_setting_can_be_turned_off():
     assert not (await on.run("collect_slots", {"customer_name": "रवि"}, s))["ok"]
     off = ToolRuntime(load_pack("water_can"), MemoryStorage(), Outbox(), "t1", store_english=False)
     assert (await off.run("collect_slots", {"customer_name": "கவிதா"}, s))["ok"]
+
+
+def test_a_quiet_save_with_a_question_needs_only_one_ai_round(monkeypatch):
+    """The common turn: the model saves the details AND asks the next question in one reply. The caller hears
+    the question right away; no second round trip to the model."""
+    llm = ScriptedLLM(["Sure. What name should the order be under?"],
+                      [("collect_slots", {"customer_name": "Lakshmi"}), "Thanks Lakshmi. How many cans?"],
+                      ["unused"])
+    app = app_with(monkeypatch, llm)
+    with TestClient(app) as client, client.websocket_connect("/ws") as ws:
+        ws.send_text(json.dumps(SETUP))
+        say(ws, "water cans please")
+        reply(ws)
+        say(ws, "Lakshmi")
+        assert reply(ws)[0] == "Thanks Lakshmi. How many cans?"
+    assert len(llm.calls) == 2
+
+
+def test_a_problem_or_no_question_still_gets_a_second_round(monkeypatch):
+    llm = ScriptedLLM(["Sure. How many cans?"],
+                      [("collect_slots", {"quantity": "50"}), "Okay, 50 cans?"],      # out of range: not ok
+                      ["Sorry, we deliver up to 10 cans. How many would you like?"])
+    app = app_with(monkeypatch, llm)
+    with TestClient(app) as client, client.websocket_connect("/ws") as ws:
+        ws.send_text(json.dumps(SETUP))
+        say(ws, "water cans")
+        reply(ws)
+        say(ws, "fifty")
+        assert "up to 10 cans" in reply(ws)[0]
+    assert len(llm.calls) == 3
