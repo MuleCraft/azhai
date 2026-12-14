@@ -111,6 +111,6 @@ async def test_a_new_order_carries_the_owner_alert_to_the_outbox():
     await runtime.run("collect_slots", {"customer_name": "Ravi", "quantity": 3, "address": "Main Road"}, s)
     r = await runtime.run("create_request", {"caller_confirmed": True}, s)
     job = runtime.outbox.items[0]["req"]
-    assert job["fulfillment"] == ["owner", "notify"]
+    assert job["fulfillment"] == ["owner", "notify", "webhook"]
     assert job["owner_text"].startswith(f"New water can order {r['reference']}: 3 can(s) for Ravi, Main Road.")
     assert job["owner_text"].endswith("Caller +919800000001.")

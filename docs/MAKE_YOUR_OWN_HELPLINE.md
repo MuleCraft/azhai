@@ -69,7 +69,7 @@ menu:                                     # how callers ask for this service whe
 statuses: ["New", "Called back", "Done"]  # the first is set on every request; staff change it in the Sheet
 shape: order                              # order = take a request; slot = book a time from a calendar
 storage: sheets                           # your Google Sheet is the record (or postgres)
-fulfillment: [owner, notify]              # SMS to your team and to the caller
+fulfillment: [owner, notify, webhook]     # SMS to your team and to the caller; webhook = JSON to your system
 confirmation_sms:
   en-IN: "Green Valley School: your visit for {{class}} on {{visit_date}} is noted. Ref {{ref}}."
 owner_sms: "New admission enquiry {{ref}}: {{class}}, visit {{visit_date}}. {{parent_name}}, {{caller}}."
@@ -110,5 +110,6 @@ refuses to start and says which file and which entry to fix.
 - Returning callers recognised by their number, and not asked the same questions again.
 - Every request saved (Google Sheet or Postgres) with a status your staff update.
 - SMS to the caller and an alert to your team, sent after the call, retried if they fail.
+- Every request also POSTed as JSON to your own system (n8n, Make, MuleSoft…) if you set `AZHAI_WEBHOOK_URLS`.
 - A `calls` tab: one row per call, including callers who hung up, so nobody is missed.
 - Polite handling of silence, unclear speech and off-topic questions.

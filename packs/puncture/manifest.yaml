@@ -31,7 +31,7 @@ slots:
 shape: order
 ref_prefix: PS
 storage: sheets
-fulfillment: [owner, notify]
+fulfillment: [owner, notify, webhook]
 
 confirmation_sms:
   en-IN: "Speedy Puncture: request {{ref}} for your {{vehicle_type}} at {{location}}. The mechanic will call you before coming."

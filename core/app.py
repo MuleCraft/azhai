@@ -27,6 +27,7 @@ from .sessions import make_session_store
 from . import silence
 from .outbox import FulfillmentWorker, Outbox, PostgresOutbox
 from adapters.fulfillment.sheets_view import SheetsViewAdapter, SkippedViewAdapter
+from adapters.fulfillment.webhook import WebhookAdapter, parse_webhook_urls
 from .packs import Pack, load_pack
 from .tools import ToolRuntime
 from .turn_loop import Session, run_turn, speak_seconds
@@ -79,7 +80,14 @@ def make_fulfillment(settings: Settings, pack: Pack, storages: Optional[Dict[str
             log.warning("pack %s: no AZHAI_OWNER_PHONES entry, so the owner is not alerted", pack.id)
         return OwnerNotifyAdapter(sms(), phone)
 
-    available = {"notify": sms, "owner": owner, "sheets": sheet_view}
+    def webhook() -> WebhookAdapter:
+        urls = parse_webhook_urls(settings.webhook_urls)
+        url = urls.get(pack.id) or urls.get("*")
+        if url:
+            log.info("pack %s: requests are also POSTed to a webhook", pack.id)
+        return WebhookAdapter(url, settings.webhook_token, settings.webhook_secret)
+
+    available = {"notify": sms, "owner": owner, "sheets": sheet_view, "webhook": webhook}
     unknown = [n for n in pack.fulfillment if n not in available]
     if unknown:
         raise RuntimeError(f"pack {pack.id} binds fulfillment {unknown}, which is not available yet")

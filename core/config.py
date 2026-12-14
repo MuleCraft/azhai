@@ -51,6 +51,10 @@ class Settings:
     sms_enabled: bool = field(default_factory=lambda: os.getenv("SMS_ENABLED") == "1")
     # New-request alerts to the shop/clinic: "water_can=+9198...,doctor=+9197...,*=+9196...".
     owner_phones: str = field(default_factory=lambda: os.getenv("AZHAI_OWNER_PHONES", ""))
+    # LLD §11 webhook: POST each request as JSON to n8n / Make / MuleSoft / any API. "doctor=https://..,*=https://.."
+    webhook_urls: str = field(default_factory=lambda: os.getenv("AZHAI_WEBHOOK_URLS", ""))
+    webhook_token: str = field(default_factory=lambda: os.getenv("AZHAI_WEBHOOK_TOKEN", ""))     # Authorization: Bearer
+    webhook_secret: str = field(default_factory=lambda: os.getenv("AZHAI_WEBHOOK_SECRET", ""))   # X-Azhai-Signature HMAC
 
     # Save names and addresses in English (Latin letters) whatever language the caller speaks,
     # so the shop can read every order. 0 keeps the caller's own script.

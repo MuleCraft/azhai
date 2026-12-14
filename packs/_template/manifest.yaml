@@ -41,7 +41,8 @@ slots:
 shape: order
 ref_prefix: PN                # references look like PN4821
 storage: sheets               # sheets | postgres | memory
-fulfillment: [owner, notify]  # owner = SMS to the team (AZHAI_OWNER_PHONES), notify = SMS to the caller
+fulfillment: [owner, notify, webhook]  # owner = SMS to the team (AZHAI_OWNER_PHONES), notify = SMS to the caller,
+                                       # webhook = JSON POST to your system (AZHAI_WEBHOOK_URLS; skipped if unset)
 
 confirmation_sms:
   en-IN: "Panchayat helpline: your {{problem}} report at {{location}} is registered. Ref {{ref}}."
