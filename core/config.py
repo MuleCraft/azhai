@@ -21,6 +21,8 @@ class Settings:
     assistant_name: str = field(default_factory=lambda: os.getenv("AZHAI_ASSISTANT_NAME", ""))
     # Speech recognition per language, to compare on real calls: "en-IN=Deepgram" or "en-IN=Google:telephony".
     stt_override: str = field(default_factory=lambda: os.getenv("AZHAI_STT", ""))
+    # Text-to-speech voice per language: "ta-IN=ta-IN-Chirp3-HD-Charon"; "ta-IN=" = the provider's default voice.
+    voice_override: str = field(default_factory=lambda: os.getenv("AZHAI_VOICES", ""))
     # LOCAL TESTING ONLY: log what speech recognition heard. It puts names and addresses in the log,
     # so it is off by default and must never be on for real customers (CLAUDE.md: no PII in logs).
     debug_transcripts: bool = field(default_factory=lambda: os.getenv("AZHAI_DEBUG_TRANSCRIPTS") == "1")

@@ -162,8 +162,10 @@ def app(monkeypatch):
 def test_twiml_sets_up_both_languages_and_the_keypad(app):
     xml = TestClient(app).post("/voice").text
     assert 'language="ta-IN" dtmfDetection="true"' in xml and "welcomeGreeting" not in xml
-    assert '<Language code="ta-IN" ttsProvider="Google" transcriptionProvider="Google" speechModel="long" />' in xml
-    assert '<Language code="en-IN" ttsProvider="Google" transcriptionProvider="Google" speechModel="telephony" />' in xml
+    assert ('<Language code="ta-IN" ttsProvider="Google" voice="ta-IN-Chirp3-HD-Aoede" '
+            'transcriptionProvider="Google" speechModel="long" />') in xml
+    assert ('<Language code="en-IN" ttsProvider="Google" voice="en-IN-Chirp3-HD-Aoede" '
+            'transcriptionProvider="Google" speechModel="telephony" />') in xml
 
 
 def test_full_call_goes_straight_into_the_service_with_the_callers_words(app):
@@ -216,7 +218,8 @@ def test_stt_can_be_switched_per_language_for_testing():
     o = stt_overrides("en-IN=Deepgram, ta-IN=Google:long, xx-XX=Deepgram, hi-IN=Whisper")
     assert o == {"en-IN": {"stt": "Deepgram", "model": ""}, "ta-IN": {"stt": "Google", "model": "long"}}
     xml = twiml_language_elements(["ta-IN", "en-IN"], o)
-    assert '<Language code="en-IN" ttsProvider="Google" transcriptionProvider="Deepgram" />' in xml
+    assert ('<Language code="en-IN" ttsProvider="Google" voice="en-IN-Chirp3-HD-Aoede" '
+            'transcriptionProvider="Deepgram" />') in xml
     assert 'transcriptionProvider="Google" speechModel="long"' in xml
     assert 'speechModel="telephony"' in twiml_language_elements(["en-IN"])        # default without override
 
@@ -240,3 +243,17 @@ def test_the_ai_is_told_tanglish_is_normal_speech():
     from core.turn_loop import Session
     prompt = Session("CA", "ta-IN", load_pack("water_can")).history[0]["content"]
     assert "never ask them to speak \"proper\" Tamil or Hindi" in prompt and "வாட்டர் கேன்" in prompt
+
+
+def test_voice_per_language_can_be_changed_or_left_to_the_provider():
+    from core.languages import twiml_language_elements, voice_overrides
+    v = voice_overrides("ta-IN=ta-IN-Chirp3-HD-Charon, en-IN=, xx=y")
+    assert v == {"ta-IN": "ta-IN-Chirp3-HD-Charon", "en-IN": ""}
+    xml = twiml_language_elements(["ta-IN", "en-IN"], None, v)
+    assert 'voice="ta-IN-Chirp3-HD-Charon"' in xml and 'code="en-IN" ttsProvider="Google" transcriptionProvider' in xml
+
+
+def test_the_ai_is_told_to_sound_human():
+    from core.turn_loop import Session
+    prompt = Session("CA", "ta-IN", load_pack("doctor")).history[0]["content"]
+    assert "Sound like a friendly person at the shop" in prompt and "சாயங்காலம் அஞ்சு மணி" in prompt

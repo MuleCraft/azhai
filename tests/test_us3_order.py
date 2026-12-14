@@ -247,6 +247,6 @@ def test_an_action_without_words_is_acknowledged_at_once(monkeypatch):
 def test_acknowledgements_in_every_language():
     from core.turn_loop import ack_for
     from core.llm import ToolCall
-    assert ack_for("ta-IN", [ToolCall("1", "collect_slots", {})]) == "சரி."
+    assert ack_for("ta-IN", [ToolCall("1", "collect_slots", {})]) == "சரிங்க."
     assert ack_for("hi-IN", [ToolCall("1", "find_free_slots", {})]) == "एक पल, देखती हूँ।"
     assert ack_for("en-IN", [ToolCall("1", "collect_slots", {}), ToolCall("2", "create_request", {})]) == "Okay, one moment."

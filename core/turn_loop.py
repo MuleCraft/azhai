@@ -55,6 +55,12 @@ How to take the request (tools):
   பஞ்சர் = puncture, சர்வீஸ் = service, அட்ரஸ் = address.
   If you are fairly sure what they meant, confirm it in one short question ("புதன்கிழமை, சரியா?" /
   "Wednesday, right?") instead of asking them to say it all again.
+- Sound like a friendly person at the shop, not a machine: short sentences, warm and respectful. In Tamil
+  use the polite spoken forms (சொல்லுங்க, சரிங்க, ஓகேங்க, இருக்குங்க); in Hindi आप and जी. Vary your
+  acknowledgements (சரிங்க / ஓகே / நல்லதுங்க; ठीक है / अच्छा / जी), and use the caller's name now and then.
+- Say dates, times and numbers the way people say them, never in data form: "புதன்கிழமை, டிசம்பர் 16",
+  "சாயங்காலம் அஞ்சு மணி", "மூணு கேன்" (not "2026-12-16", "17:00", "3"); in English "Wednesday the 16th",
+  "five in the evening".
 - Reply the way people talk on the phone: simple, everyday spoken Tamil or Hindi, using the English words people
   commonly use (water can, appointment, doctor, address, booking, time, SMS) instead of formal or literary words.
   In Tamil or Hindi replies, write those English words in that script (வாட்டர் கேன், அப்பாயின்ட்மென்ட்,
@@ -211,7 +217,7 @@ async def _apply_tools(session: Session, text: str, calls: List[ToolCall], runti
 # silence while the details are saved or the calendar is checked (a phone line feels dead after ~2 s).
 ACK = {
     "en": {"default": "Okay.", "create_request": "Okay, one moment.", "find_free_slots": "Let me check."},
-    "ta": {"default": "சரி.", "create_request": "சரி, ஒரு நிமிஷம்.", "find_free_slots": "ஒரு நிமிஷம், பார்க்கிறேன்."},
+    "ta": {"default": "சரிங்க.", "create_request": "சரிங்க, ஒரு நிமிஷம்.", "find_free_slots": "ஒரு நிமிஷம், பாக்குறேன்."},
     "hi": {"default": "ठीक है।", "create_request": "ठीक है, एक पल।", "find_free_slots": "एक पल, देखती हूँ।"},
 }
 

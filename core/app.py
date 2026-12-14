@@ -18,7 +18,7 @@ from adapters.storage.sheets import SheetsStorage
 
 from .calllog import NOT_UNDERSTOOD, SILENCE, CallLog, CallRecord
 from .config import Settings, get_settings
-from .languages import stt_overrides, supported, twiml_language_elements
+from .languages import stt_overrides, supported, twiml_language_elements, voice_overrides
 from .llm import make_llm
 from .languages import switch_message
 from .menu import FALLBACK_AFTER, FALLBACK_LOCALE, CallMenu, Step
@@ -250,7 +250,7 @@ def create_app() -> FastAPI:
             # No welcomeGreeting: the bilingual menu is spoken over the WebSocket, each line in its own language.
             relay = (f"<ConversationRelay url={quoteattr(ws_url)} language={quoteattr(languages[0])} "
                      f"dtmfDetection=\"true\" partialPrompts=\"true\">"
-                     f"{twiml_language_elements(languages, stt_overrides(settings.stt_override))}"
+                     f"{twiml_language_elements(languages, stt_overrides(settings.stt_override), voice_overrides(settings.voice_override))}"
                      "</ConversationRelay>")
         else:
             recalled = await first.tools.recall(customer_number(params))

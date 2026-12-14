@@ -14,6 +14,7 @@ LANGUAGES: Dict[str, Dict] = {
     "ta-IN": {
         "name": "Tamil",
         "tts": "Google", "stt": "Google", "model": "long",
+        "voice": "ta-IN-Chirp3-HD-Aoede",           # Google's natural (generative) Tamil voice
         "words": ["tamil", "thamizh", "tamizh", "thamil", "தமிழ்"],
         "choose": "வணக்கம்! கால் பண்ணதுக்கு நன்றி. தமிழ்ல பேச {key} அழுத்துங்க, இல்லனா 'தமிழ்'னு சொல்லுங்க.",
     },
@@ -22,12 +23,14 @@ LANGUAGES: Dict[str, Dict] = {
         # "telephony": Google's model for phone audio (Twilio's default). "long" missed short answers
         # and spelled letters on a real call. Tamil and Hindi stay on "long" until tested on real calls.
         "tts": "Google", "stt": "Google", "model": "telephony",
+        "voice": "en-IN-Chirp3-HD-Aoede",
         "words": ["english", "inglish", "ingleesh", "இங்கிலீஷ்", "ஆங்கிலம்", "अंग्रेज़ी", "इंग्लिश"],
         "choose": "Thanks for calling! For English, press {key}, or say English.",
     },
     "hi-IN": {
         "name": "Hindi",
         "tts": "Google", "stt": "Google", "model": "long",
+        "voice": "hi-IN-Chirp3-HD-Aoede",
         "words": ["hindi", "हिंदी", "हिन्दी", "ஹிந்தி"],
         "choose": "नमस्ते! हिंदी के लिए {key} दबाएँ, या हिंदी बोलें।",
     },
@@ -62,14 +65,28 @@ def stt_for(code: str, overrides: Optional[Dict[str, Dict[str, str]]] = None) ->
     return {"stt": LANGUAGES[code]["stt"], "model": LANGUAGES[code]["model"]}
 
 
-def twiml_language_elements(codes: List[str], overrides: Optional[Dict[str, Dict[str, str]]] = None) -> str:
+def voice_overrides(raw: str) -> Dict[str, str]:
+    """AZHAI_VOICES="ta-IN=ta-IN-Chirp3-HD-Charon,en-IN=": the voice per language. Empty = the provider's default."""
+    out: Dict[str, str] = {}
+    for part in (raw or "").split(","):
+        if "=" in part:
+            code, voice = (x.strip() for x in part.split("=", 1))
+            if code in LANGUAGES:
+                out[code] = voice
+    return out
+
+
+def twiml_language_elements(codes: List[str], overrides: Optional[Dict[str, Dict[str, str]]] = None,
+                            voices: Optional[Dict[str, str]] = None) -> str:
     """<Language> children so the session can switch to (and speak) each menu language."""
     from xml.sax.saxutils import quoteattr
     out = []
     for c in codes:
         stt = stt_for(c, overrides)
         model = f" speechModel={quoteattr(stt['model'])}" if stt["model"] else ""
-        out.append(f"<Language code={quoteattr(c)} ttsProvider={quoteattr(LANGUAGES[c]['tts'])} "
+        v = (voices or {}).get(c, LANGUAGES[c].get("voice", ""))
+        voice = f" voice={quoteattr(v)}" if v else ""
+        out.append(f"<Language code={quoteattr(c)} ttsProvider={quoteattr(LANGUAGES[c]['tts'])}{voice} "
                    f"transcriptionProvider={quoteattr(stt['stt'])}{model} />")
     return "".join(out)
 
