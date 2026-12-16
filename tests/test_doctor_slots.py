@@ -205,6 +205,16 @@ async def test_postgres_a_cancelled_booking_frees_its_slot(pg):
 
 
 @needs_pg
+async def test_postgres_get_is_scoped_by_tenant(pg):
+    rt = runtime(pg)
+    ref = (await book(rt, caller(), "2026-12-12", "10:30", name="Lakshmi"))["reference"]
+    [row] = await pg.query({"tenant_id": "clinic1", "service_type": "doctor", "ref": ref})
+    assert (await pg.get(row["request_id"], tenant_id="clinic1"))["ref"] == ref
+    assert await pg.get(row["request_id"], tenant_id="another-clinic") is None
+    assert await pg.get(row["request_id"]) is not None                     # no tenant given: as before
+
+
+@needs_pg
 async def test_postgres_holds_retry_expiry_release_and_old_rows(pg):
     import uuid
     r1, r2, r3 = (str(uuid.uuid4()) for _ in range(3))

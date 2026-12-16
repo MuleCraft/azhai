@@ -1,10 +1,12 @@
-"""Optional follow-up when the shop cancels a booking (a pack's `rebook:` block, off unless enabled).
+"""Cancelled bookings: keep the Sheet and the record in step, and (optionally) follow up with the customer.
 
-Every `check_every_seconds`, for each pack that turned it on:
+Runs for every appointment pack (shape: slot) with a Sheet view, and for any pack with `rebook.enabled`.
+Every `check_every_seconds`:
   1. find bookings whose status is the pack's `on_status` (e.g. Cancelled). The shop's staff set it in the
      Sheet's dropdown or in the database; a status changed in the Sheet view is copied to the Postgres record,
      so the slot is freed for other callers too (and the other way round);
-  2. for each one still ahead (appointment not passed), with a real phone number, inside `call_hours`, put ONE
+     This part always runs, so a booking cancelled in the Sheet never keeps blocking its slot;
+  2. only with `rebook.enabled`: for each one still ahead (appointment not passed), with a real phone number, inside `call_hours`, put ONE
      follow-up job in the outbox: an SMS (`notify`) and/or an AI call (`callback`).
 
 The job's request_id is derived from the booking's, so however often the watcher runs, on however many servers,
@@ -21,7 +23,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional
 
-from .packs import Pack, parse_date
+from .packs import Pack, Rebook, parse_date
 
 log = logging.getLogger("azhai.rebook")
 
@@ -35,11 +37,20 @@ def is_status(value: Any, status: str) -> bool:
     return str(value or "").strip().lower() == status.strip().lower()
 
 
+def watches(pack: Pack, has_view: bool) -> bool:
+    """Whether a pack gets a watcher: an appointment pack with a Sheet view (status sync), or rebook enabled."""
+    rb = pack.rebook or Rebook()
+    if pack.shape != "slot" or rb.on_status.lower() not in [s.lower() for s in pack.statuses]:
+        return False
+    return has_view or pack.rebook_on
+
+
 class RebookWatcher:
     def __init__(self, pack: Pack, storage: Any, outbox: Any, tenant_id: str, view: Any = None,
                  clock: Optional[Callable[[], datetime]] = None) -> None:
         self.pack, self.storage, self.outbox, self.view, self.tenant_id = pack, storage, outbox, view, tenant_id
-        self.rb, self.sched = pack.rebook, pack.schedule
+        self.rb, self.sched = pack.rebook or Rebook(), pack.schedule
+        self.follow_up = pack.rebook_on          # off: only the status sync runs
         self.clock = clock or self.sched.now
         self.queued: set = set()              # booking request_ids already handed to the outbox by this process
         self.synced: set = set()              # request_ids whose status was already copied (tried once)
@@ -49,8 +60,11 @@ class RebookWatcher:
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._loop())
-        log.info("pack %s: following up bookings marked %s (sms=%s, call=%s)", self.pack.id, self.rb.on_status,
-                 bool(self.rb.sms), self.rb.call)
+        if self.follow_up:
+            log.info("pack %s: following up bookings marked %s (sms=%s, call=%s)", self.pack.id,
+                     self.rb.on_status, bool(self.rb.sms), self.rb.call)
+        else:
+            log.info("pack %s: bookings marked %s in the Sheet free their slot", self.pack.id, self.rb.on_status)
 
     async def stop(self) -> None:
         if self._task:
@@ -91,7 +105,7 @@ class RebookWatcher:
                 if not rid or rid in rows or rid in self.synced:
                     continue
                 self.synced.add(rid)
-                rec = await self.storage.get(rid)
+                rec = await self.storage.get(rid, tenant_id=self.tenant_id)
                 if rec and (rec.get("tenant_id") or "default") == self.tenant_id:
                     await self.storage.update_status(rid, self.rb.on_status, tenant_id=self.tenant_id)
                     rows[rid] = {**rec, "status": self.rb.on_status}
@@ -133,6 +147,8 @@ class RebookWatcher:
     async def run_once(self) -> int:
         """Queue a follow-up for each newly cancelled booking; returns how many were queued."""
         rows = await self.cancelled()
+        if not self.follow_up:
+            return 0                              # status sync only: no SMS, no call
         now = self.clock()
         if not self.in_call_hours(now):
             return 0                              # they are picked up in the next round inside the hours

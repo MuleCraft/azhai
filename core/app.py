@@ -30,7 +30,7 @@ from .outbox import FulfillmentWorker, Outbox, PostgresOutbox
 from adapters.fulfillment.sheets_view import SheetsViewAdapter, SkippedViewAdapter
 from adapters.fulfillment.webhook import WebhookAdapter, parse_webhook_urls
 from .packs import Pack, load_pack
-from .rebook import RebookWatcher, booking_details, call_context, is_status
+from .rebook import RebookWatcher, booking_details, call_context, is_status, watches
 from .tools import ToolRuntime
 from .turn_loop import Session, add_line, run_turn, speak_seconds
 from .twilio_auth import is_valid
@@ -130,8 +130,10 @@ class PackRuntime:
         self.view = storages.get("sheets") if "sheets" in pack.fulfillment and self.storage.name != "sheets" else None
         self.worker = FulfillmentWorker(self.outbox, self.adapters, self.storage, service_type=pack.service_type,
                                         tenant_id=settings.tenant_id)
-        self.rebook = (RebookWatcher(pack, self.storage, self.outbox, settings.tenant_id, view=self.view)
-                       if pack.rebook_on else None)
+        # Cancelled bookings: Sheet <-> record status sync for every appointment pack with a Sheet view (so a
+        # booking cancelled in the Sheet frees its slot), plus the SMS/call follow-up when rebook is enabled.
+        self.watcher = (RebookWatcher(pack, self.storage, self.outbox, settings.tenant_id, view=self.view)
+                        if watches(pack, self.view is not None) else None)
 
 
 def customer_number(fields: Dict[str, Any]) -> Optional[str]:
@@ -193,8 +195,8 @@ def create_app() -> FastAPI:
                     except Exception:
                         log.warning("could not set the status dropdown for %s", rt.pack.id, exc_info=True)
             rt.worker.start()
-            if rt.rebook:
-                rt.rebook.start()
+            if rt.watcher:
+                rt.watcher.start()
         if settings.debug_transcripts:
             log.warning("AZHAI_DEBUG_TRANSCRIPTS=1: what callers say is written to the log. Local testing only.")
         log.info("azhai ready: packs=%s menu=%s storage=%s outbox=%s sessions=%s", [p.id for p in packs],
@@ -204,8 +206,8 @@ def create_app() -> FastAPI:
         yield
         await call_log.drain()                 # the last calls' rows, before the stores close
         for rt in runtimes.values():
-            if rt.rebook:
-                await rt.rebook.stop()
+            if rt.watcher:
+                await rt.watcher.stop()
             await rt.worker.stop()
 
         if outbox is not None:
@@ -259,10 +261,10 @@ def create_app() -> FastAPI:
         """The cancelled booking a follow-up call is about, only if it really is this customer's and still
         cancelled (a URL alone never reads out anyone's booking)."""
         rt = runtimes.get(pack_id or "")
-        if rt is None or rt.rebook is None or not request_id:
+        if rt is None or not rt.pack.rebook_on or not request_id:
             return None
         try:
-            booking = await rt.storage.get(request_id)
+            booking = await rt.storage.get(request_id, tenant_id=settings.tenant_id)
         except Exception:
             log.warning("could not load the booking for a follow-up call", exc_info=True)
             return None
@@ -428,7 +430,15 @@ def create_app() -> FastAPI:
                 turn.cancel()
                 await asyncio.gather(turn, return_exceptions=True)
 
+        turn_gate = asyncio.Lock()
+
         async def start_turn(utterance: str) -> None:
+            """One turn at a time: the main loop and a menu step in the background may both get here at once;
+            the gate makes the second wait, then replace the first like an interruption (never two replies)."""
+            async with turn_gate:
+                await _start_turn(utterance)
+
+        async def _start_turn(utterance: str) -> None:
             nonlocal turn
             await settle_turn()
             if not utterance.strip():            # Twilio heard noise but no words: ask again, no model call

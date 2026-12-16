@@ -126,8 +126,10 @@ class PostgresStorage:
                 await outbox.enqueue(fulfillment_req, con=con)
         return RecordRef(rec["request_id"])
 
-    async def get(self, request_id: str) -> Optional[Dict[str, Any]]:
-        r = await self.pool.fetchrow("SELECT * FROM requests WHERE request_id = $1::uuid", request_id)
+    async def get(self, request_id: str, tenant_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        r = await self.pool.fetchrow(
+            "SELECT * FROM requests WHERE request_id = $1::uuid "
+            "AND ($2::text IS NULL OR COALESCE(tenant_id, 'default') = $2)", request_id, tenant_id)
         return _row(r) if r else None
 
     async def update_status(self, request_id: str, status: Optional[str], external_ref: Optional[str] = None,

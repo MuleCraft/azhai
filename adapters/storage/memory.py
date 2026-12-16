@@ -28,8 +28,11 @@ class MemoryStorage:
                 self.rows[rec["request_id"]] = dict(rec)
         return RecordRef(rec["request_id"])
 
-    async def get(self, request_id: str) -> Optional[Dict[str, Any]]:
-        return self.rows.get(request_id)
+    async def get(self, request_id: str, tenant_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        row = self.rows.get(request_id)
+        if row and tenant_id is not None and (row.get("tenant_id") or "default") != tenant_id:
+            return None
+        return row
 
     async def update_status(self, request_id: str, status: Optional[str], external_ref: Optional[str] = None,
                             tenant_id: Optional[str] = None) -> None:

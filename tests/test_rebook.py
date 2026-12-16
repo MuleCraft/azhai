@@ -367,3 +367,36 @@ def test_the_signature_covers_the_rebook_link(monkeypatch):
     forged = client.post("/voice?rebook=abc&pack=doctor", data=form,
                          headers={"X-Twilio-Signature": sign("https://azhai.example.com/voice", form)})
     assert forged.status_code == 403
+
+
+# ---- review follow-ups: status sync without rebook, one turn at a time, get() scoped by tenant
+
+def test_every_appointment_pack_with_a_sheet_view_syncs_cancellations():
+    from core.rebook import watches
+    doctor = load_pack("doctor")                                     # rebook off, as shipped
+    assert watches(doctor, has_view=True) and not watches(doctor, has_view=False)
+    assert watches(DOCTOR, has_view=False)                           # rebook on: always watched
+    assert not watches(load_pack("water_can"), has_view=True)        # orders: no slot to free
+
+
+async def test_with_rebook_off_a_sheet_cancel_still_frees_the_slot_but_nobody_is_called():
+    store, outbox, view = MemoryStorage(), Outbox(), await _view()
+    rec = booking(status="Booked")
+    await store.create(rec)
+    key = "default:doctor:2026-12-12T10:15|general physician"
+    assert await store.reserve(key, rec["request_id"])
+    await view.create(rec)
+    await view.update_status(rec["request_id"], "Cancelled")
+    w = watcher(store, outbox, view=view, pack=load_pack("doctor"))
+    assert not w.follow_up and await w.run_once() == 0
+    assert (await store.get(rec["request_id"]))["status"] == "Cancelled"
+    assert await store.reserve(key, "22222222-2222-2222-2222-222222222222") and not outbox.items
+    await view.stop()
+
+
+async def test_get_only_returns_this_tenants_booking():
+    store = MemoryStorage()
+    await store.create(booking(tenant="shop-b"))
+    rid = booking()["request_id"]
+    assert await store.get(rid) is not None
+    assert await store.get(rid, tenant_id="default") is None and (await store.get(rid, tenant_id="shop-b"))

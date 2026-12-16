@@ -195,13 +195,16 @@ class SheetsStorage:
         rec["payload"] = payload
         return rec
 
-    async def get(self, request_id: str) -> Optional[Dict[str, Any]]:
+    async def get(self, request_id: str, tenant_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
         tab = await self._tab_for(request_id)
         if not tab:
             return None
         for row in await self._run(self.table.records, tab):
             if row.get("request_id") == request_id:
-                return self._row_to_record(tab, row)
+                rec = self._row_to_record(tab, row)
+                if tenant_id is not None and (rec.get("tenant_id") or "default") != tenant_id:
+                    return None
+                return rec
         return None
 
     async def update_status(self, request_id: str, status: Optional[str], external_ref: Optional[str] = None,
