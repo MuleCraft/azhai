@@ -1,0 +1,10 @@
+# HTTPS in front of Azhai (Twilio only talks to https:// and wss://). Caddy gets and renews the
+# certificate by itself once AZHAI_DOMAIN points at this server and ports 80 and 443 are open.
+# WebSockets (/ws, the call itself) pass through reverse_proxy as they are.
+{$AZHAI_DOMAIN} {
+	encode gzip
+	reverse_proxy azhai:8000 {
+		# keep a call's WebSocket open while Azhai finishes it on a restart
+		stream_close_delay 2m
+	}
+}

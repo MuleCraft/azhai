@@ -40,7 +40,7 @@ Azhai (அழை, "to call") lets a local shop, clinic or service run its own ph
   `schedule.capacity`). Date details can have a booking window (`max_days_ahead`).
   All shop details are fictional demo data.
 
-Deploying (Fly.io, Singapore, always on) and one-command self-hosting: see [DEPLOY.md](DEPLOY.md).
+Deploying: on a Linux server (e.g. DigitalOcean) with `docker-compose.server.yml` (Azhai + Redis + Caddy for HTTPS), or on Fly.io; step by step in [DEPLOY.md](DEPLOY.md).
 
 ## Run it locally
 
