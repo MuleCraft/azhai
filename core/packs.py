@@ -240,6 +240,18 @@ FAQ_RULES = """Answering questions:
 """
 
 
+class Rebook(BaseModel):
+    """Optional follow-up when the shop cancels a booking (slot packs only, off unless enabled): an SMS, then an
+    AI call that offers the nearest free times and books the one the customer picks."""
+    enabled: bool = False
+    on_status: str = "Cancelled"            # the status the shop's staff set (Sheet dropdown or database)
+    sms: Dict[str, str] = {}                # per locale; {{ref}}, {{date}}, {{time}} and slot placeholders
+    call: bool = True                       # also call the customer (needs CALLS_ENABLED=1 for real calls)
+    greeting: Dict[str, str] = {}           # what the call says first, per locale; slot placeholders
+    call_hours: str = "09:00-20:00"         # never call (or text) outside these hours, shop time zone
+    check_every_seconds: int = 60           # how often cancellations are looked for
+
+
 class Pack(BaseModel):
     id: str
     title: str
@@ -262,6 +274,18 @@ class Pack(BaseModel):
     menu: Optional[PackMenu] = None        # name + keywords in the call menu
     system_prompt: str = ""
     faq: List[FaqItem] = []                 # faq.yaml: the knowledge base the agent answers questions from
+    rebook: Optional[Rebook] = None         # optional: follow up a booking the shop cancels
+
+    @property
+    def rebook_on(self) -> bool:
+        return bool(self.rebook and self.rebook.enabled)
+
+    def fill(self, template: Optional[str], values: Dict[str, Any]) -> Optional[str]:
+        """{{name}} placeholders from values; a missing one reads as an empty string."""
+        if not template:
+            return None
+        return re.sub(r"\{\{(\w+)\}\}", lambda m: "" if values.get(m.group(1)) is None else str(values[m.group(1)]),
+                      template)
 
     def greeting_for(self, locale: str, known: Optional[Dict[str, Any]] = None) -> str:
         """The welcome line; for a returning caller, the personal one if every placeholder is known."""
@@ -333,11 +357,30 @@ def load_pack(pack_id: str) -> Pack:
         problems.append("shape must be 'order' or 'slot'")
     if pack.shape == "slot":
         problems += _schedule_problems(pack)
+    if pack.rebook_on:
+        problems += _rebook_problems(pack)
     if not pack.statuses or len(set(s.lower() for s in pack.statuses)) != len(pack.statuses):
         problems.append("statuses must be a non-empty list without repeats")
     if problems:
         raise PackError(f"pack {pack_id}: " + "; ".join(problems))
     return pack
+
+
+def _rebook_problems(pack: Pack) -> List[str]:
+    rb, problems = pack.rebook, []
+    if pack.shape != "slot":
+        problems.append("rebook: only slot packs (appointments) can offer a new time")
+    if rb.on_status.lower() not in [s.lower() for s in pack.statuses]:
+        problems.append(f"rebook: on_status {rb.on_status} must be one of the statuses")
+    if not rb.sms and not rb.call:
+        problems.append("rebook: needs sms texts, call: true, or both")
+    if rb.call and not rb.greeting:
+        problems.append("rebook: call: true needs a greeting per locale")
+    if not _WINDOW.match(rb.call_hours or "") or rb.call_hours[:5] >= rb.call_hours[6:]:
+        problems.append("rebook: call_hours must look like 09:00-20:00")
+    if not 15 <= rb.check_every_seconds <= 3600:
+        problems.append("rebook: check_every_seconds must be 15 to 3600")
+    return problems
 
 
 def _schedule_problems(pack: Pack) -> List[str]:

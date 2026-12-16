@@ -51,6 +51,8 @@ class Settings:
     twilio_account_sid: str = field(default_factory=lambda: os.getenv("TWILIO_ACCOUNT_SID", ""))
     twilio_phone_number: str = field(default_factory=lambda: os.getenv("TWILIO_PHONE_NUMBER", ""))
     sms_enabled: bool = field(default_factory=lambda: os.getenv("SMS_ENABLED") == "1")
+    # Outbound AI calls (a pack's rebook follow-up after the shop cancels a booking). 0 = only logged, never placed.
+    calls_enabled: bool = field(default_factory=lambda: os.getenv("CALLS_ENABLED") == "1")
     # New-request alerts to the shop/clinic: "water_can=+9198...,doctor=+9197...,*=+9196...".
     owner_phones: str = field(default_factory=lambda: os.getenv("AZHAI_OWNER_PHONES", ""))
     # LLD §11 webhook: POST each request as JSON to n8n / Make / MuleSoft / any API. "doctor=https://..,*=https://.."

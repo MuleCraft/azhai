@@ -175,6 +175,29 @@ class ToolRuntime:
         mins = lambda x: int(x[:2]) * 60 + int(x[3:])          # noqa: E731
         return sorted(free, key=lambda x: (abs(mins(x) - mins(t)), x))[:n]
 
+    async def suggest_times(self, booking: Dict[str, Any], n: int = 3) -> List[Dict[str, str]]:
+        """The free times nearest to a cancelled booking (same calendar), never the cancelled time itself:
+        from its day onwards (or today), closest to its time first, up to `n`."""
+        payload = booking.get("payload") or {}
+        res = payload.get(self.sched.resource_slot) if self.sched.resource_slot else None
+        if self.sched.resource_slot and res not in self.sched.resources:
+            res = self.sched.default_resource()
+        sch, now = self._sch(res), self.clock()
+        d0 = parse_date(payload.get(self.sched.date_slot)) or now.date()
+        t0 = payload.get(self.sched.time_slot) or "10:00"
+        mins = lambda x: int(x[:2]) * 60 + int(x[3:])          # noqa: E731
+        day, last, out = max(d0, now.date()), now.date() + timedelta(days=sch.days_ahead), []
+        while len(out) < n and day <= last:
+            if not sch.check(day, None, now):
+                free = sch.free_times(day, await self._taken(day, res), now)
+                for t in sorted(free, key=lambda x: (abs(mins(x) - mins(t0)), x)):
+                    if (day, t) != (d0, t0):
+                        out.append({"date": day.isoformat(), "weekday": day.strftime("%A"), "time": t})
+                    if len(out) >= n:
+                        break
+            day += timedelta(days=1)
+        return out
+
     async def _check_slot(self, s: "Session", problems: List[str]) -> Dict[str, Any]:
         """Check the date (and time, if given) against the calendar's hours and existing bookings."""
         res = self._resource(s)

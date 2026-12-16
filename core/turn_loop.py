@@ -92,6 +92,19 @@ right away, ask only for what is new this time (like the quantity or the date), 
 details in your single read-back before placing the request. If the caller changes something, use the new value.
 """
 
+# A call WE placed: the shop cancelled this customer's booking (packs with rebook enabled).
+REBOOK_RULES = """
+This is a call WE placed, not an incoming call. The shop had to cancel this customer's booking {ref}
+(was: {was}). Your first words already told them and asked if they would like a new time.
+Nearest free times (already checked, same {what}): {times}
+- If they want a new time, offer two or three of these, said the normal way; for another day call
+  find_free_slots. Never offer the cancelled time again.
+- Their other details are already saved; only the new date and time are needed: save them with collect_slots,
+  read the booking back and, after a clear yes, call create_request with caller_confirmed true.
+- If they do not want a new booking, apologise once for the trouble, say goodbye and call end_call with
+  reason caller_done.
+"""
+
 # The caller chose the call language in the menu: stay in it (the speech voice is set for that language).
 LANGUAGE_RULE = """
 Call language: {name}. Always reply in {name}, even when the caller says a name, an address or a single
@@ -129,11 +142,12 @@ class Session:
     fixed_language: bool = False                               # chosen in the menu: reply only in it
     control: List[Dict[str, Any]] = field(default_factory=list)  # messages for Twilio from tools (language switch)
     misunderstood: int = 0                                     # US-6: unclear turns in a row (English fallback)
+    rebook: Dict[str, Any] = field(default_factory=dict)       # a call we placed after the shop cancelled a booking
     lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
     # ---- saved to the session store after every step (US-1: the core keeps nothing in memory only)
     SAVED = ("call_sid", "locale", "history", "caller", "slots", "refs", "ending", "end_reason",
-             "interrupted", "heard", "recalled", "fixed_language", "misunderstood", "pending", "reserved")
+             "interrupted", "heard", "recalled", "fixed_language", "misunderstood", "pending", "reserved", "rebook")
 
     def set_language(self, locale: str) -> None:
         """Switch the call language: the system prompt's language rule follows (US-6)."""
@@ -184,8 +198,10 @@ class Session:
         if self.fixed_language:
             from .languages import LANGUAGES
             prompt += LANGUAGE_RULE.format(name=LANGUAGES.get(self.locale, {}).get("name", self.locale))
+        if self.rebook:
+            prompt += REBOOK_RULES.format(**self.rebook)
         known = self.recalled.get("known") or {}
-        if known:
+        if known and not self.rebook:
             prompt += RETURNING_RULES.format(ref=self.recalled.get("ref") or "earlier",
                                              when=str(self.recalled.get("created_at") or "")[:10] or "earlier",
                                              known="\n".join(f"- {k}: {v}" for k, v in known.items()))

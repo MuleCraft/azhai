@@ -135,6 +135,10 @@ That slice is also the hackathon demo and the callable judge number.
 - Tamil speech recognition writes English words as they sound, in Tamil letters ("வெண்ணஸ்டே" for
   Wednesday). The engine rules teach the model to read days and times by sound; each pack's
   prompt.md lists its own such words (core/ names no service words).
+- Rebook follow-up calls (core/rebook.py): Twilio signs the FULL webhook URL, so /voice validates
+  `?rebook=…&pack=…` as part of it; the booking is passed to the WebSocket as ConversationRelay
+  `<Parameter>`s (`customParameters` in setup). The call only goes ahead if the booking is still
+  cancelled and belongs to the number answering. Outbound calls are log-only unless `CALLS_ENABLED=1`.
 - ConversationRelay `prompt` messages carry no recognition confidence, so "fall back to
   English on low confidence" (US-6) has to be inferred (e.g. repeated misunderstandings).
 - On Windows, `zoneinfo` needs the `tzdata` package (no system time-zone database).

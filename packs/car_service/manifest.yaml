@@ -60,3 +60,19 @@ confirmation_sms:
 
 # Alert to the shop/clinic (number from AZHAI_OWNER_PHONES, never in the repo). English, like the stored data.
 owner_sms: "New car booking {{ref}}: {{service_kind}} for {{customer_name}} ({{car_model}}), {{appointment_date}} session {{appointment_time}}. Caller {{caller}}."
+
+# Optional (off by default): when the garage marks a booking Cancelled, text the customer and have the AI call
+# them to offer the nearest free sessions. Turn on with enabled: true (real calls also need CALLS_ENABLED=1).
+rebook:
+  enabled: false
+  on_status: Cancelled
+  call: true
+  call_hours: "09:00-20:00"
+  sms:
+    en-IN: "Sri Murugan Car Care: sorry, your booking {{ref}} for your {{car_model}} on {{date}} had to be cancelled. We will call you to book a new session."
+    ta-IN: "ஸ்ரீ முருகன் கார் கேர்: மன்னிக்கவும், {{date}} அன்று உங்கள் {{car_model}} புக்கிங் ({{ref}}) ரத்து செய்யப்பட்டது. புதிய நேரம் பதிவு செய்ய நாங்கள் அழைப்போம்."
+    hi-IN: "श्री मुरुगन कार केयर: माफ़ कीजिए, {{date}} की आपकी {{car_model}} बुकिंग ({{ref}}) रद्द करनी पड़ी। नया समय बुक करने के लिए हम आपको कॉल करेंगे।"
+  greeting:
+    en-IN: "Hello {{customer_name}}, this is the AI assistant of Sri Murugan Car Care. I'm sorry, the garage had to cancel your booking for your {{car_model}}. Would you like me to book the nearest free session?"
+    ta-IN: "வணக்கம் {{customer_name}}, நான் ஸ்ரீ முருகன் கார் கேரோட AI அசிஸ்டன்ட் பேசுறேன். மன்னிக்கணும், உங்க {{car_model}} புக்கிங்கை கேன்சல் பண்ண வேண்டியதாயிடுச்சு. பக்கத்துல ஃப்ரீயா இருக்கிற செஷன்ல புக் பண்ணட்டுமா?"
+    hi-IN: "नमस्ते {{customer_name}}, मैं श्री मुरुगन कार केयर की AI असिस्टेंट बोल रही हूँ। माफ़ कीजिए, आपकी {{car_model}} की बुकिंग कैंसल करनी पड़ी। क्या मैं सबसे नज़दीकी खाली सेशन बुक कर दूँ?"

@@ -228,7 +228,9 @@ class FulfillmentWorker:
                 n += 1
         return n
 
-    async def _status(self, request_id: str, external_ref: str) -> None:
+    async def _status(self, request_id: Optional[str], external_ref: str) -> None:
+        if request_id is None:                             # a follow-up job (rebook): it has no record of its own
+            return
         try:
             await self.storage.update_status(request_id, None, external_ref, tenant_id=self.tenant_id)
         except TypeError:                                  # a store without tenant scoping
@@ -240,6 +242,7 @@ class FulfillmentWorker:
             log.error("outbox row for another tenant skipped (%s)", req.get("ref"))      # never deliver it
             return
         temporary, ext_ref = [], None
+        record_id = None if req.get("rebook_of") else req["request_id"]
         for name in req.get("fulfillment", []):
             if name in item["done"] or dead(name) in item["done"]:
                 continue
@@ -271,18 +274,18 @@ class FulfillmentWorker:
             if failed:
                 error = "; ".join(item.get("errors") or failed)
                 await self.outbox.give_up(item, error)
-                await self._status(req["request_id"], f"failed: {error}"[:200])
+                await self._status(record_id, f"failed: {error}"[:200])
             else:
                 await self.outbox.sent(item)
                 # status stays as it is: after capture it belongs to the shop's staff (In progress -> Completed)
-                await self._status(req["request_id"], ext_ref or "sent")
+                await self._status(record_id, ext_ref or "sent")
                 log.info("notified %s", req.get("ref"))
             return
         item["attempts"] += 1
         error = "; ".join(temporary + (item.get("errors") or []))
         if item["attempts"] >= MAX_ATTEMPTS:
             await self.outbox.give_up(item, error)
-            await self._status(req["request_id"], f"failed: {error}"[:200])
+            await self._status(record_id, f"failed: {error}"[:200])
             log.error("ALERT dead-letter %s (%s): %s", req.get("ref"), req.get("service_type"), error)
         else:
             await self.outbox.retry(item, error, backoff(item["attempts"] - 1))

@@ -126,6 +126,8 @@ Set `TWILIO_ACCOUNT_SID` and `TWILIO_PHONE_NUMBER`, then `SMS_ENABLED=1`. With `
 
 **Owner alert.** Each new order or booking also sends the shop or clinic a short English SMS (`owner_sms` in the pack) with the details and the caller's number. Set the numbers in `AZHAI_OWNER_PHONES`, e.g. `water_can=+91XXXXXXXXXX,*=+91XXXXXXXXXX` (`*` = every other pack). A pack with no number skips the alert with a warning; the order itself is never held up.
 
+**Follow-up when the shop cancels (optional).** An appointment pack can turn on `rebook:` in its manifest (off by default). When staff mark a booking **Cancelled** in the Sheet or the database, Azhai texts the customer and calls them back to offer the nearest free times, then books the one they choose. Real calls need `CALLS_ENABLED=1`; see [docs/MAKE_YOUR_OWN_HELPLINE.md](docs/MAKE_YOUR_OWN_HELPLINE.md).
+
 ## Layout
 
 | Path | Purpose |

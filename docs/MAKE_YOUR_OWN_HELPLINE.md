@@ -114,3 +114,28 @@ refuses to start and says which file and which entry to fix.
 - Every request also POSTed as JSON to your own system (n8n, Make, MuleSoft…) if you set `AZHAI_WEBHOOK_URLS`.
 - A `calls` tab: one row per call, including callers who hung up, so nobody is missed.
 - Polite handling of silence, unclear speech and off-topic questions.
+
+## Optional: call customers back when you cancel a booking
+
+For appointment services (`shape: slot`) you can turn on a follow-up. When your staff set a booking's
+status to **Cancelled** (in the Sheet's dropdown or in the database), Azhai sends the customer an SMS, then
+calls them: it says sorry, offers the nearest free times and books the one they pick. Their other details
+(name, which doctor) are carried over, so only the new time is asked.
+
+It is off until you add this to `manifest.yaml` (the doctor and car service packs have it, with
+`enabled: false`):
+
+```yaml
+rebook:
+  enabled: true
+  on_status: Cancelled          # the status your staff choose
+  call: true                    # false = SMS only
+  call_hours: "09:00-20:00"     # never text or call outside these hours
+  sms:
+    en-IN: "Clinic: sorry, your appointment {{ref}} on {{date}} at {{time}} had to be cancelled. We will call you."
+  greeting:
+    en-IN: "Hello {{patient_name}}, this is the clinic's AI assistant. Sorry, we had to cancel your appointment. Shall I book the nearest free time?"
+```
+
+Real calls also need `CALLS_ENABLED=1` in `.env` (real SMS need `SMS_ENABLED=1`); without them they are only
+written to the log. Each cancelled booking is followed up once, and only if the appointment has not passed.

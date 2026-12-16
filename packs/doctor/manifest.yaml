@@ -36,7 +36,7 @@ slots:
 
 # Slot booking: needs atomic reserve, so Postgres (the app refuses to start on Sheets).
 shape: slot
-# New bookings are "Booked"; clinic staff change it. "Cancelled" frees nothing yet (no re-booking of a slot).
+# New bookings are "Booked"; clinic staff change it. "Cancelled" frees the slot for other callers.
 statuses: ["Booked", "Completed", "Cancelled"]
 ref_prefix: DR
 storage: postgres
@@ -90,3 +90,19 @@ confirmation_sms:
 
 # Alert to the shop/clinic (number from AZHAI_OWNER_PHONES, never in the repo). English, like the stored data.
 owner_sms: "New booking {{ref}}: {{patient_name}}, {{specialty}}, {{appointment_date}} {{appointment_time}}. Caller {{caller}}."
+
+# Optional (off by default): when the clinic marks a booking Cancelled, text the patient and have the AI call
+# them to offer the nearest free times. Turn on with enabled: true (real calls also need CALLS_ENABLED=1).
+rebook:
+  enabled: false
+  on_status: Cancelled
+  call: true
+  call_hours: "09:00-20:00"
+  sms:
+    en-IN: "Arogya Clinic: sorry, your {{specialty}} appointment {{ref}} on {{date}} at {{time}} had to be cancelled. We will call you to book a new time."
+    ta-IN: "ஆரோக்யா மருத்துவமனை: மன்னிக்கவும், {{date}} {{time}} அன்று உங்கள் {{specialty}} நேரம் ({{ref}}) ரத்து செய்யப்பட்டது. புதிய நேரம் பதிவு செய்ய நாங்கள் அழைப்போம்."
+    hi-IN: "आरोग्य क्लिनिक: माफ़ कीजिए, {{date}} {{time}} का आपका {{specialty}} अपॉइंटमेंट ({{ref}}) रद्द करना पड़ा। नया समय बुक करने के लिए हम आपको कॉल करेंगे।"
+  greeting:
+    en-IN: "Hello {{patient_name}}, this is the AI assistant of Arogya Family Clinic. I'm sorry, the clinic had to cancel your appointment. Would you like me to book the nearest free time?"
+    ta-IN: "வணக்கம் {{patient_name}}, நான் ஆரோக்யா குடும்ப மருத்துவமனையோட AI அசிஸ்டன்ட் பேசுறேன். மன்னிக்கணும், உங்க அப்பாயின்ட்மென்ட்டை கிளினிக் கேன்சல் பண்ண வேண்டியதாயிடுச்சு. பக்கத்துல ஃப்ரீயா இருக்கிற டைம்ல புக் பண்ணட்டுமா?"
+    hi-IN: "नमस्ते {{patient_name}}, मैं आरोग्य फ़ैमिली क्लिनिक की AI असिस्टेंट बोल रही हूँ। माफ़ कीजिए, क्लिनिक को आपका अपॉइंटमेंट कैंसल करना पड़ा। क्या मैं सबसे नज़दीकी खाली समय बुक कर दूँ?"

@@ -11,6 +11,7 @@ from xml.sax.saxutils import quoteattr
 
 from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
 
+from adapters.fulfillment.callback import CallbackAdapter
 from adapters.fulfillment.notify import NotifyAdapter, OwnerNotifyAdapter, parse_owner_phones
 from adapters.storage.memory import MemoryStorage
 from adapters.storage.postgres import PostgresStorage
@@ -18,7 +19,7 @@ from adapters.storage.sheets import SheetsStorage
 
 from .calllog import NOT_UNDERSTOOD, SILENCE, CallLog, CallRecord
 from .config import Settings, get_settings
-from .languages import stt_overrides, supported, twiml_language_elements, voice_overrides
+from .languages import LANGUAGES, stt_overrides, supported, twiml_language_elements, voice_overrides
 from .llm import make_llm
 from .languages import switch_message
 from .menu import FALLBACK_AFTER, FALLBACK_LOCALE, CallMenu, Step
@@ -29,6 +30,7 @@ from .outbox import FulfillmentWorker, Outbox, PostgresOutbox
 from adapters.fulfillment.sheets_view import SheetsViewAdapter, SkippedViewAdapter
 from adapters.fulfillment.webhook import WebhookAdapter, parse_webhook_urls
 from .packs import Pack, load_pack
+from .rebook import RebookWatcher, booking_details, call_context, is_status
 from .tools import ToolRuntime
 from .turn_loop import Session, add_line, run_turn, speak_seconds
 from .twilio_auth import is_valid
@@ -82,11 +84,23 @@ def make_fulfillment(settings: Settings, pack: Pack, storages: Optional[Dict[str
             log.info("pack %s: requests are also POSTed to a webhook", pack.id)
         return WebhookAdapter(url, settings.webhook_token, settings.webhook_secret)
 
+    def callback() -> CallbackAdapter:
+        return CallbackAdapter(settings.twilio_account_sid, settings.twilio_auth_token, settings.twilio_phone_number,
+                               settings.public_base_url, pack.id, settings.calls_enabled)
+
     available = {"notify": sms, "owner": owner, "sheets": sheet_view, "webhook": webhook}
     unknown = [n for n in pack.fulfillment if n not in available]
     if unknown:
         raise RuntimeError(f"pack {pack.id} binds fulfillment {unknown}, which is not available yet")
-    return {name: available[name]() for name in pack.fulfillment}
+    adapters = {name: available[name]() for name in pack.fulfillment}
+    if pack.rebook_on:                    # the follow-up after the shop cancels a booking (SMS, then a call)
+        if pack.rebook.sms and "notify" not in adapters:
+            adapters["notify"] = sms()
+        if pack.rebook.call:
+            adapters["callback"] = callback()
+            if not settings.calls_enabled:
+                log.warning("pack %s: rebook calls are only logged (set CALLS_ENABLED=1 to place them)", pack.id)
+    return adapters
 
 
 def _text_ask(menu: CallMenu) -> str:
@@ -116,6 +130,8 @@ class PackRuntime:
         self.view = storages.get("sheets") if "sheets" in pack.fulfillment and self.storage.name != "sheets" else None
         self.worker = FulfillmentWorker(self.outbox, self.adapters, self.storage, service_type=pack.service_type,
                                         tenant_id=settings.tenant_id)
+        self.rebook = (RebookWatcher(pack, self.storage, self.outbox, settings.tenant_id, view=self.view)
+                       if pack.rebook_on else None)
 
 
 def customer_number(fields: Dict[str, Any]) -> Optional[str]:
@@ -177,6 +193,8 @@ def create_app() -> FastAPI:
                     except Exception:
                         log.warning("could not set the status dropdown for %s", rt.pack.id, exc_info=True)
             rt.worker.start()
+            if rt.rebook:
+                rt.rebook.start()
         if settings.debug_transcripts:
             log.warning("AZHAI_DEBUG_TRANSCRIPTS=1: what callers say is written to the log. Local testing only.")
         log.info("azhai ready: packs=%s menu=%s storage=%s outbox=%s sessions=%s", [p.id for p in packs],
@@ -186,6 +204,8 @@ def create_app() -> FastAPI:
         yield
         await call_log.drain()                 # the last calls' rows, before the stores close
         for rt in runtimes.values():
+            if rt.rebook:
+                await rt.rebook.stop()
             await rt.worker.stop()
 
         if outbox is not None:
@@ -234,15 +254,59 @@ def create_app() -> FastAPI:
             body["ok"] = all(v in ("ok", "connected") for v in checks.values())
         return Response(json.dumps(body), media_type="application/json", status_code=200 if body["ok"] else 503)
 
+    async def rebook_booking(pack_id: Optional[str], request_id: Optional[str],
+                             customer: Optional[str]) -> Optional[Dict[str, Any]]:
+        """The cancelled booking a follow-up call is about, only if it really is this customer's and still
+        cancelled (a URL alone never reads out anyone's booking)."""
+        rt = runtimes.get(pack_id or "")
+        if rt is None or rt.rebook is None or not request_id:
+            return None
+        try:
+            booking = await rt.storage.get(request_id)
+        except Exception:
+            log.warning("could not load the booking for a follow-up call", exc_info=True)
+            return None
+        if (not booking or not customer or booking.get("caller") != customer
+                or (booking.get("tenant_id") or "default") != settings.tenant_id
+                or not is_status(booking.get("status"), rt.pack.rebook.on_status)):
+            return None
+        return booking
+
+    def rebook_locale(booking: Dict[str, Any]) -> str:
+        loc = booking.get("locale") or settings.default_locale
+        if languages:
+            return loc if loc in languages else languages[0]
+        return loc if loc in LANGUAGES else settings.default_locale
+
+    def rebook_greeting(pack: Pack, booking: Dict[str, Any], loc: str) -> str:
+        return pack.fill(pack._for_locale(pack.rebook.greeting, loc),
+                         {**(booking.get("payload") or {}), "ref": booking.get("ref")}) or ""
+
     @app.post("/voice")
     async def voice(request: Request) -> Response:
         form = await request.form()
         params = {k: str(v) for k, v in form.items()}
-        url = settings.public_base_url.rstrip("/") + "/voice"
+        # Twilio signs the full URL; a follow-up call's has ?rebook=…&pack=…
+        url = settings.public_base_url.rstrip("/") + "/voice" + (f"?{request.url.query}" if request.url.query else "")
         if not is_valid(settings, url, params, request.headers.get("X-Twilio-Signature")):
             return Response(status_code=403)
         ws_url = settings.public_base_url.rstrip("/").replace("http", "ws", 1) + "/ws"
-        if menu_mode:
+        rebook_id, rebook_pack = request.query_params.get("rebook"), request.query_params.get("pack")
+        if rebook_id:
+            booking = await rebook_booking(rebook_pack, rebook_id, customer_number(params))
+            if booking is None:
+                log.warning("follow-up call refused: booking not found, not cancelled or another number")
+                return Response(content="<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Hangup/></Response>",
+                                media_type="text/xml")
+            pack, loc = runtimes[rebook_pack].pack, rebook_locale(booking)
+            codes = languages or [loc]
+            relay = (f"<ConversationRelay url={quoteattr(ws_url)} welcomeGreeting={quoteattr(rebook_greeting(pack, booking, loc))} "
+                     f"language={quoteattr(loc)} partialPrompts=\"true\">"
+                     f"{twiml_language_elements(codes, stt_overrides(settings.stt_override), voice_overrides(settings.voice_override))}"
+                     f"<Parameter name=\"rebook\" value={quoteattr(rebook_id)} />"
+                     f"<Parameter name=\"pack\" value={quoteattr(rebook_pack)} />"
+                     "</ConversationRelay>")
+        elif menu_mode:
             # No welcomeGreeting: the bilingual menu is spoken over the WebSocket, each line in its own language.
             relay = (f"<ConversationRelay url={quoteattr(ws_url)} language={quoteattr(languages[0])} "
                      f"dtmfDetection=\"true\" partialPrompts=\"true\">"
@@ -442,9 +506,27 @@ def create_app() -> FastAPI:
                     record = CallRecord(call["sid"], call["from"], str(msg.get("direction") or "inbound"))
                     log.info("call started sid=%s", call["sid"])
                     saved = await sessions.load(call["sid"]) if call["sid"] else None
+                    custom = msg.get("customParameters") or {}
                     if saved and await resume(saved):
                         await save()
                         arm(silence.last_assistant_text(session.history) if session else "")
+                    elif custom.get("rebook"):
+                        # A follow-up call we placed after the shop cancelled a booking (core/rebook.py).
+                        booking = await rebook_booking(custom.get("pack"), custom.get("rebook"), call["from"])
+                        if booking is None:
+                            await send({"type": "end", "handoffData": json.dumps({"reason": "rebook_not_found"})})
+                            continue
+                        runtime = runtimes[custom["pack"]]
+                        loc = rebook_locale(booking)
+                        times = await runtime.tools.suggest_times(booking)
+                        session = Session(call["sid"], loc, runtime.pack, caller=call["from"], fixed_language=True,
+                                          rebook=call_context(runtime.pack, booking, times))
+                        session.slots = booking_details(runtime.pack, booking)
+                        greeting = rebook_greeting(runtime.pack, booking, loc)
+                        session.history.append({"role": "assistant", "content": greeting})
+                        log.info("call sid=%s follow-up for cancelled %s", call["sid"], booking.get("ref"))
+                        await save()
+                        arm(greeting)
                     elif menu_mode:
                         menu = CallMenu(packs, languages, returning_locale=await last_locale(call["from"]),
                                         name=settings.assistant_name or None)
