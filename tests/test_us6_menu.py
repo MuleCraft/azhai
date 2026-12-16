@@ -242,7 +242,7 @@ def test_tamil_lines_are_everyday_spoken_tamil():
 def test_the_ai_is_told_tanglish_is_normal_speech():
     from core.turn_loop import Session
     prompt = Session("CA", "ta-IN", load_pack("water_can")).history[0]["content"]
-    assert "never ask them to speak \"proper\" Tamil or Hindi" in prompt and "வாட்டர் கேன்" in prompt
+    assert "never ask them to speak \"proper\" Tamil or" in prompt and "வாட்டர் கேன்" in prompt
 
 
 def test_voice_per_language_can_be_changed_or_left_to_the_provider():
@@ -257,3 +257,24 @@ def test_the_ai_is_told_to_sound_human():
     from core.turn_loop import Session
     prompt = Session("CA", "ta-IN", load_pack("doctor")).history[0]["content"]
     assert "Sound like a friendly person at the shop" in prompt and "சாயங்காலம் அஞ்சு மணி" in prompt
+
+
+def test_core_rules_name_no_service_words():
+    """Adding a service must never need an edit in core: its words live in its own prompt.md."""
+    from core.turn_loop import ENGINE_RULES
+    for word in ("scooty", "scooter", "puncture", "பஞ்சர்", "specialist", "ஸ்கின்", "water can", "வாட்டர் கேன்",
+                 "appointment", "அப்பாயின்ட்மென்ட்"):
+        assert word not in ENGINE_RULES, word
+
+
+def test_a_single_service_line_uses_its_own_language_not_multi(monkeypatch):
+    monkeypatch.setenv("AZHAI_PACK", "water_can")
+    monkeypatch.setenv("AZHAI_STORAGE", "memory")
+    monkeypatch.setenv("AZHAI_DEFAULT_LOCALE", "ta-IN")
+    monkeypatch.setenv("AZHAI_STT", "ta-IN=Deepgram")
+    from fastapi.testclient import TestClient
+    from core.app import create_app
+    with TestClient(create_app()) as client:
+        xml = client.post("/voice", data={"From": "+919800000001"}).text
+    assert 'language="multi"' not in xml and 'language="ta-IN"' in xml
+    assert '<Language code="ta-IN" ttsProvider="Google" voice="ta-IN-Chirp3-HD-Aoede" transcriptionProvider="Deepgram" />' in xml

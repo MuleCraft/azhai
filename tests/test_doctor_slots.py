@@ -194,6 +194,32 @@ async def test_postgres_record_round_trip(pg):
     assert status["ok"] and json.dumps(status, ensure_ascii=False).count("Lakshmi") == 1
 
 
+@needs_pg
+async def test_postgres_a_cancelled_booking_frees_its_slot(pg):
+    rt = runtime(pg)
+    ref = (await book(rt, caller(), "2026-12-12", "10:30", name="Lakshmi"))["reference"]
+    assert not (await book(rt, caller(2), "2026-12-12", "10:30", name="Meena"))["ok"]       # taken
+    [row] = await pg.query({"tenant_id": "clinic1", "service_type": "doctor", "ref": ref})
+    await pg.update_status(row["request_id"], "Cancelled")                                    # staff cancel it
+    assert (await book(rt, caller(3), "2026-12-12", "10:30", name="Meena"))["ok"]            # bookable again
+
+
+@needs_pg
+async def test_postgres_holds_retry_expiry_release_and_old_rows(pg):
+    import uuid
+    r1, r2, r3 = (str(uuid.uuid4()) for _ in range(3))
+    assert await pg.reserve("k", r1)
+    assert await pg.reserve("k", r1)                     # the same request again
+    assert not await pg.reserve("k", r2)
+    await pg.pool.execute("UPDATE slot_reservations SET held_until = now() - interval '1 second'")
+    assert await pg.reserve("k", r2)                     # r1 never saved and its hold ran out
+    await pg.release("k", r2)                            # r2 hung up
+    assert await pg.reserve("k", r3)
+    # a row from before holders existed: freed once no active booking uses that slot
+    await pg.pool.execute("INSERT INTO slot_reservations (slot_key) VALUES ('clinic1:doctor:2026-12-12T09:00')")
+    assert await pg.reserve("clinic1:doctor:2026-12-12T09:00", r1)
+
+
 async def test_missing_database_url_fails_at_startup():
     from adapters.storage.postgres import PostgresStorage
     with pytest.raises(RuntimeError, match="DATABASE_URL"):

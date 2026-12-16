@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -18,7 +19,7 @@ class MemoryStorage:
 
     def __init__(self) -> None:
         self.rows: Dict[str, Dict[str, Any]] = {}
-        self.reserved: set = set()
+        self.reserved: Dict[str, Any] = {}           # slot key -> (holder request_id, hold expiry)
         self._lock = asyncio.Lock()
 
     async def create(self, rec: Dict[str, Any]) -> RecordRef:
@@ -30,9 +31,10 @@ class MemoryStorage:
     async def get(self, request_id: str) -> Optional[Dict[str, Any]]:
         return self.rows.get(request_id)
 
-    async def update_status(self, request_id: str, status: Optional[str], external_ref: Optional[str] = None) -> None:
+    async def update_status(self, request_id: str, status: Optional[str], external_ref: Optional[str] = None,
+                            tenant_id: Optional[str] = None) -> None:
         row = self.rows.get(request_id)
-        if row:
+        if row and (tenant_id is None or (row.get("tenant_id") or "default") == tenant_id):
             row["updated_at"] = _now()
             if status is not None:
                 row["status"] = status
@@ -49,9 +51,23 @@ class MemoryStorage:
         out.sort(key=lambda r: r.get("created_at", ""), reverse=True)
         return out[: spec.get("limit", 50)]
 
-    async def reserve(self, slot_key: str) -> bool:
+    def _stale(self, slot_key: str) -> bool:
+        holder, until = self.reserved[slot_key]
+        row = self.rows.get(holder) if holder else None
+        if row is not None:
+            return str(row.get("status") or "").lower() in ("cancelled", "canceled")   # booking cancelled
+        return holder is not None and until < time.monotonic()                          # never finished
+
+    async def reserve(self, slot_key: str, holder: Optional[str] = None, hold_seconds: float = 600) -> bool:
         async with self._lock:          # atomic within this process
             if slot_key in self.reserved:
-                return False
-            self.reserved.add(slot_key)
+                same = holder is not None and self.reserved[slot_key][0] == holder
+                if not same and not self._stale(slot_key):
+                    return False
+            self.reserved[slot_key] = (holder, time.monotonic() + hold_seconds)
             return True
+
+    async def release(self, slot_key: str, holder: str) -> None:
+        async with self._lock:          # only an unsaved hold of this holder
+            if self.reserved.get(slot_key, (None,))[0] == holder and holder not in self.rows:
+                del self.reserved[slot_key]

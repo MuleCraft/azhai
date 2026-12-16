@@ -128,9 +128,13 @@ That slice is also the hackathon demo and the callable judge number.
 - Twilio's per-language defaults put **Tamil (ta-IN) speech recognition on Google
   (`long` model)**, while `language="multi"` auto-detection requires Deepgram. Expect
   `multi` not to cover Tamil. So the menu (core/menu.py) asks the caller to pick a language
-  (keypad or voice) and switches with a ConversationRelay `language` message; providers and
-  models per language are in core/languages.py (Google, `long`, default voices). Verify on a
-  real call, and that `text` messages with `lang` speak the opening in each language.
+  (keypad or voice) and switches with a ConversationRelay `language` message, and a single-service
+  line uses its own `AZHAI_DEFAULT_LOCALE`, never `multi`. Providers, models and voices per language
+  are in core/languages.py; real calls showed Deepgram `nova-3` hears Tamil far better
+  (`AZHAI_STT=ta-IN=Deepgram`) and Google `telephony` suits English.
+- Tamil speech recognition writes English words as they sound, in Tamil letters ("வெண்ணஸ்டே" for
+  Wednesday). The engine rules teach the model to read days and times by sound; each pack's
+  prompt.md lists its own such words (core/ names no service words).
 - ConversationRelay `prompt` messages carry no recognition confidence, so "fall back to
   English on low confidence" (US-6) has to be inferred (e.g. repeated misunderstandings).
 - On Windows, `zoneinfo` needs the `tzdata` package (no system time-zone database).

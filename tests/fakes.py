@@ -70,6 +70,9 @@ class FakeSpreadsheet:
             raise KeyError(title)
         return self.sheets[title]
 
+    def worksheets(self):
+        return list(self.sheets.values())
+
     def add_worksheet(self, title, rows, cols):
         self.sheets[title] = FakeWorksheet(title)
         return self.sheets[title]

@@ -58,6 +58,26 @@ class SheetTable:
             self.tabs[name], self.headers[name] = ws, header
         return self.tabs[name]
 
+    def header(self, name: str) -> List[str]:
+        """The tab's header row as it is in the Sheet now: another instance (or a person) may have added
+        columns since this process cached it, and writing an old header back would erase theirs."""
+        header = self.tab(name).row_values(1) or self.headers[name]
+        self.headers[name] = header
+        return header
+
+    def find_tab(self, request_id: str) -> Optional[str]:
+        """Which tab holds this request: the request-to-tab map lives only in one process's memory, so after a
+        restart or on another instance it is found by looking in the Sheet itself."""
+        for ws in self.ss.worksheets():
+            try:
+                col = ws.col_values(1)
+            except Exception:
+                continue
+            if col and col[0] == "request_id" and request_id in col[1:]:
+                self.tabs.setdefault(ws.title, ws)
+                return ws.title
+        return None
+
     def find_row(self, name: str, request_id: str) -> Optional[int]:
         col = self.tab(name).col_values(1)
         return next((i for i, v in enumerate(col, start=1) if i > 1 and v == request_id), None)
@@ -66,7 +86,7 @@ class SheetTable:
         if self.find_row(name, rec["request_id"]):
             return False                                   # already there: idempotent
         payload = rec.get("payload") or {}
-        header = self.headers[name]
+        header = self.header(name)
         missing = [k for k in payload if k not in header]
         if missing:
             header = header + missing
@@ -81,9 +101,10 @@ class SheetTable:
         r = self.find_row(name, request_id)
         if not r:
             return False
+        header = self.header(name)
         for k, v in changes.items():
-            if v is not None and k in self.headers[name]:
-                self.tab(name).update_cell(r, self.headers[name].index(k) + 1, str(v))
+            if v is not None and k in header:
+                self.tab(name).update_cell(r, header.index(k) + 1, str(v))
         return True
 
     def set_choices(self, name: str, column: str, values: List[str]) -> None:
@@ -107,16 +128,51 @@ class SheetsStorage:
     def __init__(self, spreadsheet_id: str, credentials: str, opener: Callable[[str, str], Any] = open_spreadsheet):
         self.spreadsheet_id, self.credentials, self.opener = spreadsheet_id, credentials, opener
         self.table: Optional[SheetTable] = None
-        self._lock = asyncio.Lock()                        # the single serialized writer
-        self._tab_of: Dict[str, str] = {}
+        self._queue: Optional[asyncio.Queue] = None
+        self._writer: Optional[asyncio.Task] = None
+        self._tab_of: Dict[str, str] = {}                  # a cache only: the Sheet is the source of truth
 
     async def start(self) -> None:
         ss = await asyncio.to_thread(self.opener, self.spreadsheet_id, self.credentials)
         self.table = SheetTable(ss)
+        self._queue = asyncio.Queue()
+        self._writer = asyncio.create_task(self._drain())
+
+    async def stop(self) -> None:
+        if self._writer:
+            self._writer.cancel()
+            try:
+                await self._writer
+            except asyncio.CancelledError:
+                pass
+
+    async def _drain(self) -> None:
+        """The single serialized writer: every Google Sheets call runs here, one after another. A caller that
+        stops waiting (a timeout, a hang-up) never lets the next call start while its own is still running."""
+        while True:
+            fn, args, fut = await self._queue.get()
+            try:
+                result = await asyncio.to_thread(fn, *args)
+                if not fut.done():
+                    fut.set_result(result)
+            except Exception as e:
+                if not fut.done():
+                    fut.set_exception(e)
 
     async def _run(self, fn, *args):
-        async with self._lock:
-            return await asyncio.to_thread(fn, *args)
+        if self._queue is None:
+            raise RuntimeError("SheetsStorage.start() was not called")
+        fut = asyncio.get_running_loop().create_future()
+        await self._queue.put((fn, args, fut))
+        return await fut
+
+    async def _tab_for(self, request_id: str) -> Optional[str]:
+        tab = self._tab_of.get(request_id)
+        if not tab:
+            tab = await self._run(self.table.find_tab, request_id)
+            if tab:
+                self._tab_of[request_id] = tab
+        return tab
 
     async def create(self, rec: Dict[str, Any]) -> RecordRef:
         await self._run(self.table.append, rec["service_type"], rec)
@@ -140,7 +196,7 @@ class SheetsStorage:
         return rec
 
     async def get(self, request_id: str) -> Optional[Dict[str, Any]]:
-        tab = self._tab_of.get(request_id)
+        tab = await self._tab_for(request_id)
         if not tab:
             return None
         for row in await self._run(self.table.records, tab):
@@ -148,8 +204,9 @@ class SheetsStorage:
                 return self._row_to_record(tab, row)
         return None
 
-    async def update_status(self, request_id: str, status: Optional[str], external_ref: Optional[str] = None) -> None:
-        tab = self._tab_of.get(request_id)
+    async def update_status(self, request_id: str, status: Optional[str], external_ref: Optional[str] = None,
+                            tenant_id: Optional[str] = None) -> None:
+        tab = await self._tab_for(request_id)
         if tab:
             now = datetime.now(timezone.utc).isoformat(timespec="seconds")
             await self._run(self.table.update, tab, request_id,
@@ -179,5 +236,8 @@ class SheetsStorage:
     async def configure_choices(self, service_type: str, column: str, values: List[str]) -> None:
         await self._run(self.table.set_choices, service_type, column, values)
 
-    async def reserve(self, slot_key: str) -> bool:
+    async def reserve(self, slot_key: str, holder: Optional[str] = None, hold_seconds: float = 600) -> bool:
+        raise NotImplementedError("Sheets cannot reserve slots atomically; bind slot packs to Postgres")
+
+    async def release(self, slot_key: str, holder: str) -> None:
         raise NotImplementedError("Sheets cannot reserve slots atomically; bind slot packs to Postgres")

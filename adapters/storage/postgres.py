@@ -30,9 +30,32 @@ CREATE TABLE IF NOT EXISTS requests (
 CREATE INDEX IF NOT EXISTS requests_by_caller ON requests (tenant_id, service_type, caller, created_at DESC);
 CREATE INDEX IF NOT EXISTS requests_by_slot ON requests (tenant_id, service_type, slot_key);
 CREATE TABLE IF NOT EXISTS slot_reservations (
-    slot_key   text PRIMARY KEY,           -- tenant:service:YYYY-MM-DDTHH:MM
+    slot_key   text PRIMARY KEY,           -- tenant:service:YYYY-MM-DDTHH:MM[|resource][#place]
     created_at timestamptz NOT NULL DEFAULT now()
 );
+-- who holds the place (the request being placed) and until when an unsaved hold lasts
+ALTER TABLE slot_reservations ADD COLUMN IF NOT EXISTS request_id uuid;
+ALTER TABLE slot_reservations ADD COLUMN IF NOT EXISTS held_until timestamptz;
+"""
+
+# A place can be taken again when it is held by the same request (a retry), by a cancelled booking, or by an
+# unsaved hold that has expired (the caller hung up). Rows from before holders existed are freed once no
+# active booking uses that slot.
+RESERVE = """
+INSERT INTO slot_reservations AS s (slot_key, request_id, held_until)
+VALUES ($1, $2::uuid, now() + make_interval(secs => $3))
+ON CONFLICT (slot_key) DO UPDATE SET request_id = EXCLUDED.request_id, held_until = EXCLUDED.held_until,
+                                     created_at = now()
+WHERE s.request_id = EXCLUDED.request_id
+   OR EXISTS (SELECT 1 FROM requests r WHERE r.request_id = s.request_id
+              AND lower(r.status) IN ('cancelled', 'canceled'))
+   OR (s.request_id IS NOT NULL AND s.held_until < now()
+       AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.request_id = s.request_id))
+   OR (s.request_id IS NULL
+       AND NOT EXISTS (SELECT 1 FROM requests r
+                       WHERE r.tenant_id || ':' || r.service_type || ':' || r.slot_key = split_part(s.slot_key, '#', 1)
+                         AND lower(r.status) NOT IN ('cancelled', 'canceled')))
+RETURNING slot_key
 """
 
 COLUMNS = ("request_id", "ref", "tenant_id", "service_type", "status", "caller", "locale",
@@ -107,11 +130,13 @@ class PostgresStorage:
         r = await self.pool.fetchrow("SELECT * FROM requests WHERE request_id = $1::uuid", request_id)
         return _row(r) if r else None
 
-    async def update_status(self, request_id: str, status: Optional[str], external_ref: Optional[str] = None) -> None:
+    async def update_status(self, request_id: str, status: Optional[str], external_ref: Optional[str] = None,
+                            tenant_id: Optional[str] = None) -> None:
         await self.pool.execute(
             "UPDATE requests SET status = COALESCE($2, status), updated_at = now(), "
             "external_ref = COALESCE($3, external_ref) "
-            "WHERE request_id = $1::uuid", request_id, status, external_ref)
+            "WHERE request_id = $1::uuid AND ($4::text IS NULL OR tenant_id = $4)",
+            request_id, status, external_ref, tenant_id)
 
     async def query(self, spec: Dict[str, Any]) -> List[Dict[str, Any]]:
         where: List[str] = []
@@ -133,7 +158,11 @@ class PostgresStorage:
                f"ORDER BY created_at DESC LIMIT ${len(args)}")
         return [_row(r) for r in await self.pool.fetch(sql, *args)]
 
-    async def reserve(self, slot_key: str) -> bool:
-        got = await self.pool.fetchval(
-            "INSERT INTO slot_reservations (slot_key) VALUES ($1) ON CONFLICT DO NOTHING RETURNING slot_key", slot_key)
+    async def reserve(self, slot_key: str, holder: Optional[str] = None, hold_seconds: float = 600) -> bool:
+        got = await self.pool.fetchval(RESERVE, slot_key, holder, float(hold_seconds))
         return got is not None
+
+    async def release(self, slot_key: str, holder: str) -> None:
+        await self.pool.execute(
+            "DELETE FROM slot_reservations WHERE slot_key = $1 AND request_id = $2::uuid "
+            "AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.request_id = $2::uuid)", slot_key, holder)

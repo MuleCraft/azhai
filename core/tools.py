@@ -199,16 +199,33 @@ class ToolRuntime:
             return {"nearest_free_times": await self._nearest_free(d, t, res)}
         return {}
 
-    async def _reserve(self, slot_key: str, capacity: int) -> bool:
-        """Take one of the slot's places atomically. Capacity 1 keeps the plain key (doctor);
-        capacity N tries places #1..#N, so the store's primary key still forbids overbooking."""
+    async def _reserve(self, slot_key: str, capacity: int, holder: str, prefer: Optional[str] = None) -> Optional[str]:
+        """Take one of the slot's places atomically for `holder` (the request being placed); returns the place's
+        storage key, or None when the slot is full. Capacity 1 keeps the plain key (doctor); capacity N tries
+        places #1..#N, so the store's primary key still forbids overbooking. A place held by a cancelled
+        booking, or by a caller who never finished (the hold expires), can be taken again."""
         base = f"{self.tenant_id}:{self.pack.service_type}:{slot_key}"
-        if capacity == 1:
-            return await self.storage.reserve(base)
-        for place in range(1, capacity + 1):
-            if await self.storage.reserve(f"{base}#{place}"):
-                return True
-        return False
+        keys = [base] if capacity == 1 else [f"{base}#{place}" for place in range(1, capacity + 1)]
+        if prefer in keys:                      # the place this request already holds comes first
+            keys.remove(prefer)
+            keys.insert(0, prefer)
+        for key in keys:
+            if await self.storage.reserve(key, holder):
+                return key
+        return None
+
+    async def release_holds(self, s: "Session", keep: Optional[str] = None) -> None:
+        """Give back the places held for a request that was never saved (at the end of a call, or when the
+        caller picked another time); `keep` is the slot still being booked."""
+        for slot_key, (key, holder) in list(s.reserved.items()):
+            if slot_key == keep:
+                continue
+            try:
+                if holder:
+                    await self.storage.release(key, holder)
+            except Exception:
+                log.warning("could not release the hold on %s", slot_key, exc_info=True)
+            s.reserved.pop(slot_key, None)
 
     async def _t_find_free_slots(self, args: Dict[str, Any], s: "Session") -> Dict[str, Any]:
         d = parse_date(args.get("date"))
@@ -246,6 +263,18 @@ class ToolRuntime:
         missing = self.pack.missing(s.slots)
         if missing:
             return {"ok": False, "error": "nothing was saved: details missing", "missing": missing}
+        # One request_id and reference per set of details: a retry after a half-finished save reuses them, and
+        # every store and the outbox ignore a request_id they already have, so it can never become a 2nd order.
+        fp = json.dumps(s.slots, sort_keys=True, ensure_ascii=False, default=str)
+        if s.pending.get("fp") != fp:
+            ref = self.pack.new_ref()
+            for _ in range(5):   # keep the spoken reference unique within this tenant + service
+                if not await self.storage.query({"tenant_id": self.tenant_id, "service_type": self.pack.service_type,
+                                                 "ref": ref, "limit": 1}):
+                    break
+                ref = self.pack.new_ref()
+            s.pending = {"fp": fp, "request_id": str(uuid.uuid4()), "ref": ref}
+        request_id, ref = s.pending["request_id"], s.pending["ref"]
         slot_key = None
         if self.sched:
             problems: List[str] = []
@@ -256,19 +285,18 @@ class ToolRuntime:
             d, t = self._slot(s)
             res = self._resource(s)
             slot_key = self._slot_key(d, t, res)
-            if slot_key not in s.reserved:        # a retry on this call must not lose its own reservation
-                if not await self._reserve(slot_key, self._sch(res).capacity):
-                    s.slots.pop(self.sched.time_slot, None)
-                    return {"ok": False, "error": "nothing was saved: that time was just booked by another caller",
-                            "nearest_free_times": await self._nearest_free(d, t, res)}
-                s.reserved.add(slot_key)
-        ref = self.pack.new_ref()
-        for _ in range(5):   # keep the spoken reference unique within this tenant + service
-            if not await self.storage.query({"tenant_id": self.tenant_id, "service_type": self.pack.service_type, "ref": ref, "limit": 1}):
-                break
-            ref = self.pack.new_ref()
+            # Always (re)take the hold: the same holder gets its own place back, also after a reconnect
+            # released it, so a retry never books without a hold.
+            await self.release_holds(s, keep=slot_key)       # the caller changed the time: free the old place
+            held = s.reserved.get(slot_key, [None])[0]
+            key = await self._reserve(slot_key, self._sch(res).capacity, request_id, prefer=held)
+            if not key:
+                s.slots.pop(self.sched.time_slot, None)
+                return {"ok": False, "error": "nothing was saved: that time was just booked by another caller",
+                        "nearest_free_times": await self._nearest_free(d, t, res)}
+            s.reserved[slot_key] = [key, request_id]
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        rec = {"request_id": str(uuid.uuid4()), "ref": ref, "tenant_id": self.tenant_id,
+        rec = {"request_id": request_id, "ref": ref, "tenant_id": self.tenant_id,
                "service_type": self.pack.service_type, "status": self.pack.statuses[0], "caller": s.caller,
                "payload": dict(s.slots), "locale": s.locale, "created_at": now, "updated_at": None}
         if slot_key:
@@ -282,15 +310,19 @@ class ToolRuntime:
         else:
             await self.storage.create(rec)        # e.g. the Sheet row, then the outbox row right after
             await self.outbox.enqueue(job)
-        s.reserved.discard(slot_key)
+        s.reserved.pop(slot_key, None)           # the booking now holds the place
         s.refs.append(ref)
-        s.slots = {}
+        s.slots, s.pending = {}, {}
         log.info("captured %s (%s)", ref, self.pack.service_type)
         done = {"ok": True, "reference": ref, "reference_spoken": " ".join(ref),
                 "sms": "an SMS confirmation will follow" if sms and self.pack.fulfillment else "no SMS for this service"}
         return done
 
     async def _t_check_request_status(self, args: Dict[str, Any], s: "Session") -> Dict[str, Any]:
+        if not s.caller:
+            # A withheld number cannot prove whose request it is: never read out anyone's details.
+            return {"ok": False, "message": "the caller's number is hidden, so requests cannot be looked up on "
+                                            "this call; ask them to call from their own number"}
         ref = (args.get("reference") or "").replace(" ", "").replace("-", "").upper() or None
         rows = await self.storage.query({"tenant_id": self.tenant_id, "service_type": self.pack.service_type,
                                          "caller": s.caller, "ref": ref, "limit": 3})

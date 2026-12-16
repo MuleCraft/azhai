@@ -151,7 +151,7 @@ def test_an_unknown_word_asks_the_model_to_map_it():
 def test_aliases_are_in_the_prompt_and_the_tool():
     pack = load_pack("puncture")
     prompt = Session("CA", "ta-IN", pack).history[0]["content"]
-    assert "scooter = scooty" in prompt and "a scooty is a scooter" in prompt
+    assert "scooter = scooty" in prompt and "ஸ்கூட்டி/கூட்டி = scooty" in prompt
     schema = pack.slot("vehicle_type").json_schema()
     assert schema["enum"] == ["bike", "scooter", "auto", "car"] and "scooty" in schema["description"]
     assert load_pack("doctor").slot("specialty").validate_value("heart doctor") == ("cardiology", None)

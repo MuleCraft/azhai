@@ -6,7 +6,7 @@ import json
 import logging
 import os
 from contextlib import asynccontextmanager
-from typing import Any, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional
 from xml.sax.saxutils import quoteattr
 
 from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
@@ -30,15 +30,10 @@ from adapters.fulfillment.sheets_view import SheetsViewAdapter, SkippedViewAdapt
 from adapters.fulfillment.webhook import WebhookAdapter, parse_webhook_urls
 from .packs import Pack, load_pack
 from .tools import ToolRuntime
-from .turn_loop import Session, run_turn, speak_seconds
+from .turn_loop import Session, add_line, run_turn, speak_seconds
 from .twilio_auth import is_valid
 
 log = logging.getLogger("azhai")
-
-# Twilio language code used for STT/TTS. Deepgram "multi" handles mixed-language STT;
-# test Tamil/Hindi on real calls early (see CLAUDE.md known quirks).
-LANG_FOR_TWIML = "multi"
-
 
 def make_storage(settings: Settings, pack: Pack) -> Any:
     kind = settings.storage_override or pack.storage
@@ -119,7 +114,8 @@ class PackRuntime:
                                  store_english=settings.store_english, languages=languages)
         self.adapters = make_fulfillment(settings, pack, storages)
         self.view = storages.get("sheets") if "sheets" in pack.fulfillment and self.storage.name != "sheets" else None
-        self.worker = FulfillmentWorker(self.outbox, self.adapters, self.storage, service_type=pack.service_type)
+        self.worker = FulfillmentWorker(self.outbox, self.adapters, self.storage, service_type=pack.service_type,
+                                        tenant_id=settings.tenant_id)
 
 
 def customer_number(fields: Dict[str, Any]) -> Optional[str]:
@@ -255,10 +251,13 @@ def create_app() -> FastAPI:
         else:
             recalled = await first.tools.recall(customer_number(params))
             greeting = packs[0].greeting_for(settings.default_locale, recalled.get("known"))
+            # The line's own language, set up like the menu's (provider, model, voice). Not Deepgram "multi":
+            # it does not cover Tamil.
+            line = supported([settings.default_locale])
             relay = (f"<ConversationRelay url={quoteattr(ws_url)} welcomeGreeting={quoteattr(greeting)} "
-                     f"language={quoteattr(LANG_FOR_TWIML)} "
-                     f"transcriptionProvider={quoteattr(settings.stt_provider)} "
-                     f"ttsProvider={quoteattr(settings.tts_provider)} partialPrompts=\"true\" />")
+                     f"language={quoteattr(line[0])} partialPrompts=\"true\">"
+                     f"{twiml_language_elements(line, stt_overrides(settings.stt_override), voice_overrides(settings.voice_override))}"
+                     "</ConversationRelay>")
         twiml = f"<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Connect>{relay}</Connect></Response>"
         return Response(content=twiml, media_type="text/xml")
 
@@ -330,7 +329,7 @@ def create_app() -> FastAPI:
                 bye = silence.text(locale(), "bye")
                 quiet["over"] = True
                 if session:
-                    session.history.append({"role": "assistant", "content": bye})
+                    await add_line(session, bye)
                 await send({"type": "text", "token": bye, "last": True})
                 log.info("call sid=%s ended after silence", call.get("sid"))
                 if record:
@@ -340,7 +339,7 @@ def create_app() -> FastAPI:
                 return
             if session:
                 line = silence.reprompt(session.locale, silence.last_assistant_text(session.history))
-                session.history.append({"role": "assistant", "content": line})
+                await add_line(session, line)
                 messages = [{"type": "text", "token": line, "last": True}]
             elif menu and menu.phase == "language":
                 messages = menu.opening().messages            # repeat the language choice, in each language
@@ -358,10 +357,16 @@ def create_app() -> FastAPI:
             await save()
             arm(silence.last_assistant_text(session.history))
 
-        async def start_turn(utterance: str) -> None:
-            nonlocal turn
+        async def settle_turn() -> None:
+            """Cancel the running turn and wait until it has really stopped: a tool round in it (saving the order)
+            always finishes first, so nothing else ever writes between a tool call and its result."""
             if turn and not turn.done():
                 turn.cancel()
+                await asyncio.gather(turn, return_exceptions=True)
+
+        async def start_turn(utterance: str) -> None:
+            nonlocal turn
+            await settle_turn()
             if not utterance.strip():            # Twilio heard noise but no words: ask again, no model call
                 session.misunderstood += 1
                 if (session.misunderstood >= FALLBACK_AFTER and session.fixed_language
@@ -374,7 +379,7 @@ def create_app() -> FastAPI:
                     log.info("call sid=%s fell back to English", call.get("sid"))
                 else:
                     line = silence.text(session.locale, "repeat")
-                session.history.append({"role": "assistant", "content": line})
+                await add_line(session, line)
                 await send({"type": "text", "token": line, "last": True})
                 await save()
                 arm(line)
@@ -411,6 +416,23 @@ def create_app() -> FastAPI:
                     record.outcome = NOT_UNDERSTOOD
                 await send({"type": "end", "handoffData": json.dumps({"reason": "menu_not_understood"})})
 
+        menu_job: Optional[asyncio.Task] = None
+
+        def in_background(step: Callable[[], Awaitable[None]]) -> None:
+            """Menu steps call the router model, read the returning caller and may pause before hanging up:
+            run them off the WebSocket loop (in order), so interrupts and keys are still read meanwhile."""
+            nonlocal menu_job
+            before = menu_job
+
+            async def run() -> None:
+                if before:
+                    await asyncio.gather(before, return_exceptions=True)
+                try:
+                    await step()
+                except Exception:
+                    log.exception("menu step failed")
+            menu_job = asyncio.create_task(run())
+
         try:
             while True:
                 msg: Dict = json.loads(await websocket.receive_text())
@@ -439,7 +461,8 @@ def create_app() -> FastAPI:
                         arm(session.history[-1]["content"])
                 elif kind == "dtmf" and menu and session is None:
                     disarm(caller_spoke=True)
-                    await apply(menu.on_digit(str(msg.get("digit", ""))))
+                    digit = str(msg.get("digit", ""))
+                    in_background(lambda: apply(menu.on_digit(digit)))
                 elif kind == "prompt" and msg.get("last") is False:
                     # partialPrompts: the caller is speaking right now. Only the silence timer cares:
                     # restart the wait from now; the words are handled when the final prompt arrives.
@@ -449,7 +472,14 @@ def create_app() -> FastAPI:
                     disarm(caller_spoke=True)
                     if settings.debug_transcripts:
                         log.info("DEBUG heard (menu): %r", msg.get("voicePrompt", ""))
-                    await apply(await menu.on_speech(msg.get("voicePrompt", ""), router.route))
+                    said = msg.get("voicePrompt", "")
+
+                    async def menu_speech(said: str = said) -> None:
+                        if session is None:              # an earlier step may already have chosen the service
+                            await apply(await menu.on_speech(said, router.route))
+                        else:
+                            await start_turn(said)
+                    in_background(menu_speech)
                 elif kind == "prompt" and session:
                     disarm(caller_spoke=True)
                     log.info("call sid=%s caller spoke (%d words)", call.get("sid"),
@@ -468,8 +498,18 @@ def create_app() -> FastAPI:
             pass
         finally:
             disarm()
-            if turn and not turn.done():
-                turn.cancel()
+            if menu_job and not menu_job.done():
+                menu_job.cancel()
+            try:
+                await asyncio.wait_for(settle_turn(), timeout=10)     # let a save in progress finish
+            except Exception:
+                pass
+            if session is not None and runtime is not None and session.reserved:
+                await runtime.tools.release_holds(session)       # places held for an order never confirmed
+                try:
+                    await save()
+                except Exception:
+                    log.warning("could not save the session after releasing holds", exc_info=True)
             if record is not None:
                 record.locale = locale()
                 record.service = runtime.pack.id if runtime else None

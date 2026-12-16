@@ -13,3 +13,7 @@ Shop details (fictional sample data for the demo):
 - 20 litre purified drinking water cans, 40 rupees per can. First-time customers pay a 150 rupee can deposit.
 - Delivery every day: morning 7 to 11 am, evening 4 to 8 pm. Up to 10 cans per order.
 - Orders before 2 pm can be delivered the same evening. Pay cash or UPI on delivery.
+
+How callers say it (Tamil speech recognition writes English words in Tamil letters):
+- வாட்டர் கேன் / தண்ணி கேன் = water can, கேன் = can, டெலிவரி = delivery, டெபாசிட் = deposit.
+- In Tamil replies say "வாட்டர் கேன்", "டெலிவரி" (the words people use), not formal Tamil.

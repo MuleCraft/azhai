@@ -84,9 +84,21 @@ async def test_two_workers_never_claim_the_same_row(pg):
     store, outbox = pg
     for n in range(6):
         assert (await book_doctor(store, outbox, n))["ok"]
-    a, b = await asyncio.gather(outbox.claim("doctor"), outbox.claim("doctor"))
+    a, b = await asyncio.gather(outbox.claim("doctor", limit=20), outbox.claim("doctor", limit=20))
     ids_a, ids_b = {i["id"] for i in a}, {i["id"] for i in b}
     assert len(ids_a | ids_b) == 6 and not ids_a & ids_b
+    # the worker's normal claim takes one row, so its lease always covers just one delivery
+    await store.pool.execute("UPDATE outbox SET locked_until = NULL")
+    assert len(await outbox.claim("doctor")) == 1
+
+
+@needs_pg
+async def test_a_worker_only_claims_its_own_tenants_rows(pg):
+    store, outbox = pg
+    assert (await book_doctor(store, outbox))["ok"]                          # tenant "clinic"
+    await store.pool.execute("UPDATE outbox SET tenant_id = 'other'")
+    assert await outbox.claim("doctor", tenant_id="clinic") == []
+    assert len(await outbox.claim("doctor", tenant_id="other")) == 1
 
 
 @needs_pg

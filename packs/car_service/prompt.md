@@ -14,3 +14,7 @@ Garage details (fictional sample data for the demo):
 - General service: from 2500 rupees depending on the car; it takes most of the day. Free pickup and drop within 3 km.
 - Monday to Saturday, morning session 9 am to 1 pm, evening session 2 pm to 6 pm. Closed on Sunday.
 - Up to 6 cars per session. Pay at the garage by cash, card or UPI.
+
+How callers say it (Tamil speech recognition writes English words in Tamil letters):
+- கார் சர்வீஸ் = car service, வாஷ்/வாட்டர் வாஷ் = water wash, பிக்கப் = pickup, டிராப் = drop.
+- In Tamil replies say "சர்வீஸ்", "வாஷ்", not formal Tamil.

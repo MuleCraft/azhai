@@ -26,3 +26,8 @@ Clinic details (demo data):
   Each specialist's own days and hours are listed further below.
 - An appointment is 15 or 20 minutes depending on the doctor. Please come 10 minutes early and bring any earlier prescriptions.
 - To cancel or change an appointment, callers can call back; the clinic staff will help.
+
+How callers say it (Tamil speech recognition writes English words in Tamil letters):
+- அப்பாயின்ட்மென்ட் = appointment, டாக்டர் = doctor, ஸ்பெஷலிஸ்ட்/பெசனேஷன் = specialist,
+  ஸ்கின்/கிம் = skin, ஹார்ட் = heart, ஆர்த்தோ = ortho, செக்கப் = check-up.
+- In Tamil replies say "அப்பாயின்ட்மென்ட்", "டாக்டர்", not formal Tamil.

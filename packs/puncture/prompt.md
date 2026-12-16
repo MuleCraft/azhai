@@ -19,3 +19,8 @@ Service details (fictional sample data for the demo):
 - Puncture repair: bike or scooter 100 rupees, auto 150 rupees, car 200 rupees per puncture. Tubeless tyres included.
 - New tube or tyre if needed: the mechanic tells the price on the spot before fitting it.
 - Open 7 am to 10 pm, all 7 days. The mechanic calls the customer before coming. Pay cash or UPI to the mechanic.
+
+How callers say it (Tamil speech recognition writes English words in Tamil letters):
+- பஞ்சர் = puncture, மெக்கானிக் = mechanic, டயர் = tyre, ட்யூப் = tube, ஸ்கூட்டி/கூட்டி = scooty (a scooter),
+  பைக் = bike, ஆட்டோ = auto.
+- In Tamil replies say "பஞ்சர்", "மெக்கானிக்", not formal Tamil.

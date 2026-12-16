@@ -27,9 +27,9 @@ How to take the request (tools):
 - Ask for one missing detail at a time. Use what the caller already said.
 - If what you heard is unclear or seems misheard, ask the caller to repeat it. Never guess a name, a number,
   a date or an address.
-- For a choice, map what the caller says to the closest allowed value, including everyday words and words the
-  phone line slightly misheard (a scooty is a scooter, a two-wheeler is a bike). If you are not sure, ask
-  "Is it a scooter?" instead of repeating the whole question.
+- For a choice, map what the caller says to the closest allowed value, including the everyday words listed for
+  it ("Callers also say") and words the phone line slightly misheard. If you are not sure, name the value you
+  think they meant in a short question instead of repeating the whole question.
 - Never ask the caller to spell anything letter by letter: phone speech recognition cannot hear single
   letters. Take a name as you heard it, say it back once ("Kavitha, is that right?"), and if they correct
   it, use the corrected words they say.
@@ -39,8 +39,9 @@ How to take the request (tools):
   help with this service here, then go back to your last question.
 - Save details in the form the tool asks for (English letters for names and addresses), but always speak to
   the caller in their language, including when you read saved details back.
-- Callers mix Tamil or Hindi with English words all the time ("water can venum", "appointment book pannanum",
-  "address sollren"). That is normal speech: understand it, and never ask them to speak "proper" Tamil or Hindi.
+- Callers mix Tamil or Hindi with English words all the time ("booking pannanum", "address sollren",
+  "time check pannunga"). That is normal speech: understand it, and never ask them to speak "proper" Tamil or
+  Hindi.
 - The caller's words reach you through speech recognition for the call language. In Tamil or Hindi it writes
   English words as they SOUND, in Tamil or Hindi letters, and often slightly wrong. Read every word by its sound
   before deciding you did not understand. Common ones:
@@ -51,20 +52,20 @@ How to take the request (tools):
   நைட்/ராத்திரி = night, "பத்து மணி"/"டென் ஓ கிளாக்" = 10:00, "நாலரை"/"ஃபோர் தர்ட்டி" = 4:30,
   "ஈவினிங் ஃபைவ்"/"சாயங்காலம் அஞ்சு" = 17:00 (a time said with evening or night is after 12 noon);
   सुबह = morning, शाम = evening, "चार बजे" = 4 o'clock.
-  words: ஸ்கின்/கிம் = skin, ஸ்பெஷலிஸ்ட்/பெசனேஷன் = specialist, அப்பாயின்ட்மென்ட் = appointment,
-  பஞ்சர் = puncture, சர்வீஸ் = service, அட்ரஸ் = address.
+  words: அட்ரஸ் = address, புக்கிங் = booking, டைம் = time, ஓகே = okay, கரெக்ட் = correct; this service's
+  own words are in its details above.
   If you are fairly sure what they meant, confirm it in one short question ("புதன்கிழமை, சரியா?" /
   "Wednesday, right?") instead of asking them to say it all again.
 - Sound like a friendly person at the shop, not a machine: short sentences, warm and respectful. In Tamil
   use the polite spoken forms (சொல்லுங்க, சரிங்க, ஓகேங்க, இருக்குங்க); in Hindi आप and जी. Vary your
   acknowledgements (சரிங்க / ஓகே / நல்லதுங்க; ठीक है / अच्छा / जी), and use the caller's name now and then.
 - Say dates, times and numbers the way people say them, never in data form: "புதன்கிழமை, டிசம்பர் 16",
-  "சாயங்காலம் அஞ்சு மணி", "மூணு கேன்" (not "2026-12-16", "17:00", "3"); in English "Wednesday the 16th",
+  "சாயங்காலம் அஞ்சு மணி", "மூணு" (not "2026-12-16", "17:00", "3"); in English "Wednesday the 16th",
   "five in the evening".
 - Reply the way people talk on the phone: simple, everyday spoken Tamil or Hindi, using the English words people
-  commonly use (water can, appointment, doctor, address, booking, time, SMS) instead of formal or literary words.
-  In Tamil or Hindi replies, write those English words in that script (வாட்டர் கேன், அப்பாயின்ட்மென்ட்,
-  वॉटर कैन) so the voice says them naturally.
+  commonly use (address, booking, time, SMS, and this service's own words) instead of formal or literary words.
+  In Tamil or Hindi replies, write those English words in that script (அட்ரஸ், புக்கிங்; एड्रेस, बुकिंग) so the
+  voice says them naturally.
 - When nothing required is missing, read all the details back in one or two sentences and ask to confirm.
   Only after a clear yes, call create_request with caller_confirmed true.
 - After it succeeds, say the reference one character at a time and that an SMS confirmation is coming.
@@ -119,7 +120,11 @@ class Session:
     end_reason: Optional[str] = None
     interrupted: bool = False                                  # set on interrupt; applied at the next turn
     heard: Optional[str] = None                                # what the caller heard before interrupting
-    reserved: set = field(default_factory=set)                 # slot packs: reserved, not yet saved
+    # slot packs: places held for the request being taken, not yet saved: {slot_key: [storage_key, holder]}
+    reserved: Dict[str, List[str]] = field(default_factory=dict)
+    # the request being placed: {"fp": details fingerprint, "request_id", "ref"}. A retry of the same details
+    # reuses them, so a half-finished save can never become a second order with a new reference.
+    pending: Dict[str, Any] = field(default_factory=dict)
     recalled: Dict[str, Any] = field(default_factory=dict)     # ToolRuntime.recall() for a returning caller
     fixed_language: bool = False                               # chosen in the menu: reply only in it
     control: List[Dict[str, Any]] = field(default_factory=list)  # messages for Twilio from tools (language switch)
@@ -128,7 +133,7 @@ class Session:
 
     # ---- saved to the session store after every step (US-1: the core keeps nothing in memory only)
     SAVED = ("call_sid", "locale", "history", "caller", "slots", "refs", "ending", "end_reason",
-             "interrupted", "heard", "recalled", "fixed_language", "misunderstood")
+             "interrupted", "heard", "recalled", "fixed_language", "misunderstood", "pending", "reserved")
 
     def set_language(self, locale: str) -> None:
         """Switch the call language: the system prompt's language rule follows (US-6)."""
@@ -142,7 +147,6 @@ class Session:
     def to_state(self) -> Dict[str, Any]:
         state = {k: getattr(self, k) for k in self.SAVED}
         state["pack"] = self.pack.id
-        state["reserved"] = sorted(self.reserved)
         return state
 
     @classmethod
@@ -151,7 +155,8 @@ class Session:
         for k in cls.SAVED:
             if k in state:
                 setattr(s, k, state[k])
-        s.reserved = set(state.get("reserved") or [])
+        r = state.get("reserved") or {}
+        s.reserved = r if isinstance(r, dict) else {k: [k, ""] for k in r}     # sessions saved before holders
         return s
 
     def __post_init__(self) -> None:
@@ -199,6 +204,35 @@ def speak_seconds(text: str) -> float:
     """Rough time for TTS to say `text`: the silence timer starts after it, and the goodbye waits for it.
     No low cap: a long reply (free times, a list of options) can take 20 seconds or more to say."""
     return min(60.0, 0.8 + len(text or "") * 0.065)
+
+
+def repair_history(session: Session) -> None:
+    """Every assistant tool call must be followed by one result per call id, or the model API rejects the
+    whole history (HTTP 400) for the rest of the call. Fill in any result a cut-off turn did not write."""
+    h, i = session.history, 0
+    while i < len(h):
+        m = h[i]
+        if m.get("role") == "assistant" and m.get("tool_calls"):
+            ids = [c["id"] for c in m["tool_calls"]]
+            j = i + 1
+            while j < len(h) and h[j].get("role") == "tool":
+                j += 1
+            have = {h[k].get("tool_call_id") for k in range(i + 1, j)}
+            missing = [{"role": "tool", "tool_call_id": cid,
+                        "content": json.dumps({"ok": False, "error": "interrupted before it finished"})}
+                       for cid in ids if cid not in have]
+            h[j:j] = missing
+            i = j + len(missing)
+        else:
+            i += 1
+
+
+async def add_line(session: Session, line: str) -> None:
+    """Add something the engine said (a reprompt, a goodbye) to the history, under the session lock, so it can
+    never land between a tool call and its result."""
+    async with session.lock:
+        repair_history(session)
+        session.history.append({"role": "assistant", "content": line})
 
 
 async def _apply_tools(session: Session, text: str, calls: List[ToolCall], runtime: Any) -> None:
@@ -255,6 +289,7 @@ async def run_turn(session: Session, utterance: str, llm: LLMClient, send: Send,
     """Stream one assistant reply, running tools between rounds. Safe to cancel on caller interrupt:
     only the streaming phase is interrupted; a tool round (e.g. saving the order) always completes."""
     async with session.lock:
+        repair_history(session)
         if session.interrupted:      # cut the interrupted reply down to what the caller actually heard
             session.trim_last(session.heard)
             session.interrupted, session.heard = False, None
@@ -308,9 +343,7 @@ async def run_turn(session: Session, utterance: str, llm: LLMClient, send: Send,
             log.exception("turn failed")
             sorry = APOLOGY.get(session.locale.split("-")[0], APOLOGY["en"])
             await send({"type": "text", "token": sorry, "last": False})
-            last = session.history[-1]
-            if last["role"] == "assistant" and last.get("tool_calls"):
-                session.history.pop()        # never leave a tool call without its result
+            repair_history(session)          # never leave a tool call without its result
             session.history.append({"role": "assistant", "content": sorry})
             spoken.append(sorry)
         await send({"type": "text", "token": "", "last": True})

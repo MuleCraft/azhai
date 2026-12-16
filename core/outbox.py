@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from typing import Any, Dict, List, Optional
 
@@ -28,6 +29,19 @@ log = logging.getLogger("azhai.outbox")
 
 MAX_ATTEMPTS = 8
 LEASE_SECONDS = 120
+
+
+_NUMBER = re.compile(r"\+?\d[\d\s().-]{6,}\d")
+
+
+def mask_numbers(text: str) -> str:
+    """Phone numbers inside error text (Twilio quotes the destination) -> ***1234, before any log or column."""
+    return _NUMBER.sub(lambda m: "***" + re.sub(r"\D", "", m.group())[-4:], text or "")
+
+
+def dead(name: str) -> str:
+    """Marker in `done` for a destination that failed permanently: it is not retried, the others still are."""
+    return f"{name}:dead"
 
 
 def backoff(attempts: int) -> float:
@@ -41,8 +55,14 @@ class Outbox:
     def __init__(self) -> None:
         self.items: List[Dict[str, Any]] = []
         self.dead: List[Dict[str, Any]] = []
+        self._seen: set = set()
 
     async def enqueue(self, req: Dict[str, Any]) -> None:
+        rid = req.get("request_id")
+        if rid and (rid in self._seen):
+            return                                         # idempotent on request_id, like the Postgres outbox
+        if rid:
+            self._seen.add(rid)
         self.items.append({"req": req, "attempts": 0, "due": 0.0, "done": []})
 
     def take_due(self, now: Optional[float] = None) -> List[Dict[str, Any]]:
@@ -51,8 +71,15 @@ class Outbox:
         self.items = [i for i in self.items if i["due"] > now]
         return due
 
-    async def claim(self, service_type: Optional[str] = None, now: Optional[float] = None) -> List[Dict[str, Any]]:
-        return self.take_due(now)
+    async def claim(self, service_type: Optional[str] = None, now: Optional[float] = None,
+                    tenant_id: Optional[str] = None, limit: Optional[int] = None) -> List[Dict[str, Any]]:
+        due = self.take_due(now)
+        mine = [i for i in due if tenant_id is None or (i["req"].get("tenant_id") or "default") == tenant_id]
+        self.items.extend(i for i in due if i not in mine)       # another tenant's: leave it
+        if limit is not None:
+            self.items.extend(mine[limit:])
+            mine = mine[:limit]
+        return mine
 
     async def sent(self, item: Dict[str, Any]) -> None:
         pass
@@ -126,13 +153,17 @@ class PostgresOutbox:
     async def enqueue(self, req: Dict[str, Any], con: Any = None) -> None:
         await (con or self.pool).execute(INSERT, *self.args(req))
 
-    async def claim(self, service_type: Optional[str] = None, now: Optional[float] = None) -> List[Dict[str, Any]]:
+    async def claim(self, service_type: Optional[str] = None, now: Optional[float] = None,
+                    tenant_id: Optional[str] = None, limit: int = 1) -> List[Dict[str, Any]]:
+        # LLD §13: a worker only ever claims its own tenant's rows (rows from before tenants count as default).
+        # One row at a time by default: each claim's lease covers one delivery, never a slow batch.
         rows = await self.pool.fetch(
             "UPDATE outbox SET locked_until = now() + make_interval(secs => $2) "
             "WHERE id IN (SELECT id FROM outbox WHERE status = 'pending' AND service_type = $1 "
+            "             AND ($3::text IS NULL OR COALESCE(tenant_id, 'default') = $3) "
             "             AND next_attempt_at <= now() AND (locked_until IS NULL OR locked_until < now()) "
-            "             ORDER BY id LIMIT 20 FOR UPDATE SKIP LOCKED) "
-            "RETURNING id, payload, attempts, done", service_type, float(LEASE_SECONDS))
+            "             ORDER BY id LIMIT $4 FOR UPDATE SKIP LOCKED) "
+            "RETURNING id, payload, attempts, done", service_type, float(LEASE_SECONDS), tenant_id, int(limit))
         out = []
         for r in rows:
             payload = json.loads(r["payload"]) if isinstance(r["payload"], str) else r["payload"]
@@ -158,10 +189,12 @@ class PostgresOutbox:
 
 
 class FulfillmentWorker:
+    MAX_PER_RUN = 20
+
     def __init__(self, outbox: Any, adapters: Dict[str, Any], storage: Any, poll_s: float = 1.0,
-                 service_type: Optional[str] = None) -> None:
+                 service_type: Optional[str] = None, tenant_id: Optional[str] = None) -> None:
         self.outbox, self.adapters, self.storage, self.poll_s = outbox, adapters, storage, poll_s
-        self.service_type = service_type
+        self.service_type, self.tenant_id = service_type, tenant_id
         self._task: Optional[asyncio.Task] = None
 
     def start(self) -> None:
@@ -184,43 +217,72 @@ class FulfillmentWorker:
             await asyncio.sleep(self.poll_s)
 
     async def run_once(self, now: Optional[float] = None) -> int:
-        items = await self.outbox.claim(self.service_type, now)
-        for item in items:
-            await self._process(item)
-        return len(items)
+        """Claim and deliver one row at a time (up to MAX_PER_RUN), so no claimed row waits out its lease."""
+        n = 0
+        while n < self.MAX_PER_RUN:
+            items = await self.outbox.claim(self.service_type, now, tenant_id=self.tenant_id, limit=1)
+            if not items:
+                break
+            for item in items:
+                await self._process(item)
+                n += 1
+        return n
+
+    async def _status(self, request_id: str, external_ref: str) -> None:
+        try:
+            await self.storage.update_status(request_id, None, external_ref, tenant_id=self.tenant_id)
+        except TypeError:                                  # a store without tenant scoping
+            await self.storage.update_status(request_id, None, external_ref)
 
     async def _process(self, item: Dict[str, Any]) -> None:
         req = item["req"]
-        errors, permanent, ext_ref = [], False, None
+        if self.tenant_id and (req.get("tenant_id") or "default") != self.tenant_id:
+            log.error("outbox row for another tenant skipped (%s)", req.get("ref"))      # never deliver it
+            return
+        temporary, ext_ref = [], None
         for name in req.get("fulfillment", []):
-            if name in item["done"]:
+            if name in item["done"] or dead(name) in item["done"]:
                 continue
             adapter = self.adapters.get(name)
             if adapter is None:
-                errors.append(f"{name}: not configured"); permanent = True
-                continue
-            try:
-                res = await adapter.deliver(req)
-            except Exception as e:      # an adapter bug must not kill the worker
-                errors.append(f"{name}: {e!r}")
-                continue
-            if res.ok:
-                item["done"].append(name)
-                ext_ref = ext_ref or res.external_ref
+                res_ok, retryable, error = False, False, "not configured"
             else:
-                errors.append(f"{name}: {res.error}")
-                permanent = permanent or not res.retryable
-        if not errors:
-            await self.outbox.sent(item)
-            # status stays as it is: after capture it belongs to the shop's staff (e.g. In progress -> Completed)
-            await self.storage.update_status(req["request_id"], None, ext_ref or "sent")
-            log.info("notified %s", req.get("ref"))
+                try:
+                    res = await adapter.deliver(req)
+                    res_ok, retryable, error = res.ok, res.retryable, res.error
+                    if res.ok:
+                        ext_ref = ext_ref or res.external_ref
+                except Exception as e:      # an adapter bug must not kill the worker; retried
+                    res_ok, retryable, error = False, True, repr(e)
+            if res_ok:
+                item["done"].append(name)
+                continue
+            error = mask_numbers(f"{name}: {error}")
+            if retryable:
+                temporary.append(error)
+            else:
+                # Only this destination is given up; the others keep their retries (a bad number for the
+                # caller's SMS must not stop the owner alert or the webhook).
+                item["done"].append(dead(name))
+                item.setdefault("errors", []).append(error)
+                log.error("ALERT dead-letter %s -> %s (%s): %s", req.get("ref"), name, req.get("service_type"), error)
+        failed = [d for d in item["done"] if d.endswith(":dead")]
+        if not temporary:
+            if failed:
+                error = "; ".join(item.get("errors") or failed)
+                await self.outbox.give_up(item, error)
+                await self._status(req["request_id"], f"failed: {error}"[:200])
+            else:
+                await self.outbox.sent(item)
+                # status stays as it is: after capture it belongs to the shop's staff (In progress -> Completed)
+                await self._status(req["request_id"], ext_ref or "sent")
+                log.info("notified %s", req.get("ref"))
             return
         item["attempts"] += 1
-        error = "; ".join(errors)
-        if permanent or item["attempts"] >= MAX_ATTEMPTS:
+        error = "; ".join(temporary + (item.get("errors") or []))
+        if item["attempts"] >= MAX_ATTEMPTS:
             await self.outbox.give_up(item, error)
-            await self.storage.update_status(req["request_id"], None, f"failed: {error}"[:200])
+            await self._status(req["request_id"], f"failed: {error}"[:200])
             log.error("ALERT dead-letter %s (%s): %s", req.get("ref"), req.get("service_type"), error)
         else:
             await self.outbox.retry(item, error, backoff(item["attempts"] - 1))

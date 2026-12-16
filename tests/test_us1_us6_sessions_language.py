@@ -68,7 +68,7 @@ def test_session_is_saved_with_caller_tenant_and_pack(make):
 
 def test_session_state_round_trip_keeps_details_and_language():
     s = Session("CA1", "ta-IN", load_pack("doctor"), caller="+91", fixed_language=True)
-    s.slots, s.reserved, s.refs = {"patient_name": "Meena"}, {"2026-12-11T10:00"}, ["DR1234"]
+    s.slots, s.reserved, s.refs = {"patient_name": "Meena"}, {"2026-12-11T10:00": ["t:doctor:2026-12-11T10:00", "r1"]}, ["DR1234"]
     back = Session.from_state(json.loads(json.dumps(s.to_state())), load_pack("doctor"))
     assert (back.slots, back.reserved, back.refs, back.locale) == (s.slots, s.reserved, s.refs, "ta-IN")
     assert back.history == s.history
