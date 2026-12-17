@@ -1,0 +1,22 @@
+# Questions callers ask, with the shop's answers (fictional sample data for the demo).
+# Write them in English; the agent answers in the caller's language. Edit freely: one q and one a per entry.
+- q: Which areas do you deliver to?
+  a: Thendral Nagar and the streets within about 3 km of it. Outside that, ask the shop by phone.
+- q: Do you deliver on Sundays and holidays?
+  a: Yes, every day of the year, morning 7 to 11 am and evening 4 to 8 pm.
+- q: How much is one can?
+  a: 40 rupees for a 20 litre can. First-time customers pay a 150 rupee can deposit once.
+- q: Is the deposit refunded?
+  a: Yes, the full 150 rupee deposit is refunded when you return the empty can and stop the service.
+- q: Is the water purified? Is it safe to drink?
+  a: Yes, it is RO-purified and UV-treated drinking water, and the cans are cleaned and sealed before delivery.
+- q: Can I get delivery today?
+  a: Orders placed before 2 pm can usually be delivered the same evening.
+- q: Do you take the empty can back?
+  a: Yes, the delivery person takes your empty can when they bring the full one.
+- q: How can I pay?
+  a: Cash or UPI to the delivery person. There is no payment on the phone.
+- q: Can I get a regular daily or weekly delivery?
+  a: Yes. Place an order now and tell us; the shop will call you to set up a regular delivery.
+- q: How many cans can I order?
+  a: Up to 10 cans per order. For more, the shop will call you.

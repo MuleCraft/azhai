@@ -1,0 +1,53 @@
+# The MuleCraft server (DigitalOcean or any Linux box): Azhai + Redis + Caddy (HTTPS). See DEPLOY.md.
+# The data stays in Supabase (DATABASE_URL in .env); no Postgres container here.
+#   docker compose -f docker-compose.server.yml up -d --build
+# Every container restarts by itself after a crash or a reboot, and logs are capped in size,
+# so the line keeps answering on its own (the judges call until 16 Feb).
+name: azhai
+
+x-logs: &logs
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
+services:
+  azhai:
+    build: .
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379/0       # call sessions survive an app restart
+    expose: ["8000"]                          # only Caddy reaches it; nothing else is open
+    depends_on:
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    stop_grace_period: 110s                   # calls in progress get up to 100 s to finish (Dockerfile)
+    restart: unless-stopped
+    logging: *logs
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]     # sessions only: nothing to keep on disk
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, retries: 10 }
+    restart: unless-stopped
+    logging: *logs
+
+  caddy:
+    image: caddy:2-alpine
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      AZHAI_DOMAIN: ${AZHAI_DOMAIN:?set AZHAI_DOMAIN in .env, e.g. azhai.mulecraft.in}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data                      # the HTTPS certificate: kept across restarts
+      - caddy_config:/config
+    depends_on: [azhai]
+    restart: unless-stopped
+    logging: *logs
+
+volumes:
+  caddy_data:
+  caddy_config:

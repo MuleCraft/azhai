@@ -1,0 +1,19 @@
+# Questions callers ask, with the clinic's answers (fictional demo data). No medical advice here, ever.
+- q: Where is the clinic?
+  a: Arogya Family Clinic is in Thendral Nagar.
+- q: What are the clinic timings?
+  a: Weekdays 10 am to 1 pm and 5 pm to 8 pm, Saturday 10 am to 1 pm. Closed on Sunday. Each specialist has their own days.
+- q: How much is the consultation fee?
+  a: 300 rupees for the general physician, 600 rupees for a specialist, and 400 rupees for the paediatrician. You pay at the clinic.
+- q: Can I just walk in without an appointment?
+  a: Walk-ins are seen when there is a free slot, but booking an appointment avoids waiting.
+- q: What should I bring?
+  a: Please come 10 minutes early and bring any earlier prescriptions and reports.
+- q: How do I cancel or change my appointment?
+  a: Call this number again, and the clinic staff will help you change or cancel it.
+- q: Do you accept insurance?
+  a: The clinic staff can tell you about insurance at the visit. Fees are paid by cash or UPI.
+- q: Is there parking?
+  a: Yes, there is two-wheeler and car parking in front of the clinic.
+- q: Which days does the heart specialist come?
+  a: Dr. Arjun Menon, cardiology, is there on Monday, Wednesday and Friday evenings, 5 to 8 pm.

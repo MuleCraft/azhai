@@ -1,0 +1,17 @@
+# Questions callers ask, with the garage's answers (fictional sample data for the demo).
+- q: How much is a water wash?
+  a: 400 rupees for a hatchback and 500 rupees for a sedan or SUV. It takes about an hour.
+- q: How much is a general service?
+  a: From 2500 rupees depending on the car. The garage quotes the final price after inspection.
+- q: How long does a general service take?
+  a: Most of the day. Drop the car in the morning session and it is usually ready by evening.
+- q: Do you pick up and drop the car?
+  a: Yes, free pickup and drop within 3 km of the garage.
+- q: What are your timings?
+  a: Monday to Saturday, morning session 9 am to 1 pm and evening session 2 pm to 6 pm. Closed on Sunday.
+- q: Where is the garage?
+  a: Sri Murugan Car Care, Main Road, Thendral Nagar.
+- q: How can I pay?
+  a: At the garage by cash, card or UPI.
+- q: Do you do repairs, AC service or denting and painting?
+  a: Yes. Book a general service and the garage will inspect the car and quote the work before doing it.

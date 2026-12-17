@@ -54,3 +54,12 @@ def test_prompt_streams_tokens_and_ends_with_last():
             text += m["token"]
             last = m["last"]
         assert "two cans please" in text
+
+
+def test_customer_number_for_incoming_and_outbound_calls():
+    from core.app import customer_number
+    assert customer_number({"From": "+919800000001", "To": "+15596489267", "Direction": "inbound"}) == "+919800000001"
+    assert customer_number({"From": "+15596489267", "To": "+919800000001",
+                            "Direction": "outbound-api"}) == "+919800000001"
+    assert customer_number({"from": "+15596489267", "to": "+919800000001", "direction": "outbound-api"}) == "+919800000001"
+    assert customer_number({"from": "+919800000001"}) == "+919800000001"
