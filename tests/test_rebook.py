@@ -400,3 +400,65 @@ async def test_get_only_returns_this_tenants_booking():
     rid = booking()["request_id"]
     assert await store.get(rid) is not None
     assert await store.get(rid, tenant_id="default") is None and (await store.get(rid, tenant_id="shop-b"))
+
+
+# ---- every status set in the Sheet reaches the record; a cancel is final; the Sheet is read rarely
+
+async def _booked_in_both(store, view, **kw):
+    rec = booking(status="Booked", **kw)
+    await store.create(rec)
+    await view.create(rec)
+    return rec
+
+
+async def test_completed_in_the_sheet_reaches_the_record_so_a_status_call_hears_it():
+    store, view = MemoryStorage(), await _view()
+    rec = await _booked_in_both(store, view)
+    await view.update_status(rec["request_id"], "Completed")
+    await watcher(store, view=view, pack=load_pack("doctor")).run_once()
+    assert (await store.get(rec["request_id"]))["status"] == "Completed"
+    await view.stop()
+
+
+async def test_a_word_the_pack_does_not_know_is_ignored():
+    store, view = MemoryStorage(), await _view()
+    rec = await _booked_in_both(store, view)
+    await view.update_status(rec["request_id"], "maybe later??")
+    await watcher(store, view=view, pack=load_pack("doctor")).run_once()
+    assert (await store.get(rec["request_id"]))["status"] == "Booked"
+    await view.stop()
+
+
+async def test_a_cancel_is_final_putting_it_back_in_the_sheet_is_undone_once(caplog):
+    store, view = MemoryStorage(), await _view()
+    rec = await _booked_in_both(store, view)
+    w = watcher(store, view=view, pack=load_pack("doctor"))
+    await view.update_status(rec["request_id"], "Cancelled")
+    await w.run_once()                                               # the slot is freed
+    await view.update_status(rec["request_id"], "Booked")            # staff change their mind in the Sheet
+    await w.run_once()
+    assert (await store.get(rec["request_id"]))["status"] == "Cancelled"
+    assert (await view.get(rec["request_id"]))["status"] == "Cancelled" and "a cancel is final" in caplog.text
+    await view.update_status(rec["request_id"], "Booked")            # again: left alone, no tug of war
+    await w.run_once()
+    assert (await view.get(rec["request_id"]))["status"] == "Booked"
+    assert (await store.get(rec["request_id"]))["status"] == "Cancelled"
+    await view.stop()
+
+
+async def test_one_sheet_read_per_round():
+    store, view = MemoryStorage(), await _view()
+    for i in range(3):
+        await _booked_in_both(store, view, rid=f"1111111{i}-1111-1111-1111-111111111111")
+    reads = []
+    original = view.query
+    view.query = lambda spec: reads.append(spec) or original(spec)
+    await watcher(store, view=view, pack=load_pack("doctor")).run_once()
+    assert len(reads) == 1
+    await view.stop()
+
+
+def test_status_sync_alone_reads_the_sheet_every_3_minutes():
+    from core.rebook import SYNC_ONLY_SECONDS
+    assert watcher(MemoryStorage(), pack=load_pack("doctor")).interval == SYNC_ONLY_SECONDS == 180
+    assert watcher(MemoryStorage()).interval == 60                       # follow-up on: as the pack says

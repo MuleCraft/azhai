@@ -27,6 +27,10 @@ from .packs import Pack, Rebook, parse_date
 
 log = logging.getLogger("azhai.rebook")
 
+# Status sync alone reads each appointment tab this often. The Sheet has one writer queue (orders wait behind a
+# read), so it is read rarely; a pack with the follow-up on uses its own check_every_seconds (default 60).
+SYNC_ONLY_SECONDS = 180
+
 
 def followup_id(request_id: str) -> str:
     """The follow-up job's request_id: the same for the same booking, everywhere and always."""
@@ -53,7 +57,9 @@ class RebookWatcher:
         self.follow_up = pack.rebook_on          # off: only the status sync runs
         self.clock = clock or self.sched.now
         self.queued: set = set()              # booking request_ids already handed to the outbox by this process
-        self.synced: set = set()              # request_ids whose status was already copied (tried once)
+        self.synced: set = set()              # cancels already copied to the Sheet (tried once)
+        self.checked: Dict[str, str] = {}     # older bookings already looked up, with the Sheet status seen
+        self.cancelled_in_sheet: set = set()  # bookings once seen Cancelled in the Sheet
         self._task: Optional[asyncio.Task] = None
 
     # ---- lifecycle
@@ -80,7 +86,11 @@ class RebookWatcher:
                 await self.run_once()
             except Exception:
                 log.exception("rebook watcher error (%s)", self.pack.id)
-            await asyncio.sleep(self.rb.check_every_seconds)
+            await asyncio.sleep(self.interval)
+
+    @property
+    def interval(self) -> int:
+        return self.rb.check_every_seconds if self.follow_up else max(self.rb.check_every_seconds, SYNC_ONLY_SECONDS)
 
     # ---- one round
 
@@ -89,35 +99,58 @@ class RebookWatcher:
         return start <= now.strftime("%H:%M") < end
 
     async def cancelled(self) -> List[Dict[str, Any]]:
-        """Bookings with the cancel status, after bringing the record and the Sheet view in line."""
-        spec = {"tenant_id": self.tenant_id, "service_type": self.pack.service_type, "status": self.rb.on_status,
-                "limit": 500}
-        rows = {r["request_id"]: r for r in await self.storage.query(spec)}
+        """Bring the record and the Sheet view in line, then return the bookings with the cancel status.
+
+        Sheet -> record: any status the pack knows (staff work in the Sheet: Completed, No-show, Cancelled...),
+        so a call that asks for the status hears what the shop set, and a cancel frees the slot.
+        Record -> Sheet: only a cancel (e.g. set in the database), so the Sheet never shows a freed slot as booked.
+        A cancel is final: putting a cancelled booking back to Booked in the Sheet is not copied (its slot may
+        already be someone else's); it is logged once instead.
+        """
+        base = {"tenant_id": self.tenant_id, "service_type": self.pack.service_type, "limit": 500}
+        on = self.rb.on_status
         if self.view is not None:
             try:
-                in_view = await self.view.query(spec)
+                in_view = await self.view.query(base)            # one read of the tab per round
             except Exception:
                 log.warning("could not read the %s view in the Sheet", self.pack.id, exc_info=True)
                 in_view = []
-            seen_in_view = {r.get("request_id") for r in in_view}
-            for v in in_view:                    # cancelled in the Sheet -> the record (frees the slot)
-                rid = v.get("request_id")
-                if not rid or rid in rows or rid in self.synced:
+            records = {r["request_id"]: r for r in await self.storage.query(base)}
+            known = {s.lower(): s for s in self.pack.statuses}
+            for v in in_view:
+                rid, said = v.get("request_id"), str(v.get("status") or "").strip()
+                if not rid:
                     continue
-                self.synced.add(rid)
-                rec = await self.storage.get(rid, tenant_id=self.tenant_id)
-                if rec and (rec.get("tenant_id") or "default") == self.tenant_id:
-                    await self.storage.update_status(rid, self.rb.on_status, tenant_id=self.tenant_id)
-                    rows[rid] = {**rec, "status": self.rb.on_status}
-                    log.info("%s cancelled in the Sheet: record updated", rec.get("ref"))
-            for rid, rec in rows.items():         # cancelled in the database -> the Sheet view
-                if rid not in seen_in_view and rid not in self.synced:
-                    self.synced.add(rid)
-                    try:
-                        await self.view.update_status(rid, self.rb.on_status)
-                    except Exception:
-                        log.warning("could not mark %s cancelled in the Sheet", rec.get("ref"), exc_info=True)
-        return list(rows.values())
+                rec = records.get(rid)
+                if rec is None:                                  # older than the newest 500: look it up once
+                    if self.checked.get(rid) == said:
+                        continue
+                    self.checked[rid] = said
+                    rec = await self.storage.get(rid, tenant_id=self.tenant_id)
+                    if rec is None:
+                        continue
+                    records[rid] = rec
+                if is_status(said, on):
+                    self.cancelled_in_sheet.add(rid)
+                if is_status(rec.get("status"), on) and not is_status(said, on):
+                    if rid not in self.synced:                   # the record is cancelled: the Sheet says so too
+                        self.synced.add(rid)
+                        if rid in self.cancelled_in_sheet:
+                            log.warning("%s was put back to %s in the Sheet after being cancelled: not copied "
+                                        "(a cancel is final; book a new appointment)", rec.get("ref"), said)
+                        try:
+                            await self.view.update_status(rid, on)
+                        except Exception:
+                            log.warning("could not mark %s cancelled in the Sheet", rec.get("ref"), exc_info=True)
+                    continue
+                new = known.get(said.lower())
+                if new is None or is_status(rec.get("status"), new):
+                    continue                                     # same status, or a word the pack does not know
+                await self.storage.update_status(rid, new, tenant_id=self.tenant_id)
+                rec["status"] = new
+                log.info("%s set to %s in the Sheet: record updated", rec.get("ref"), new)
+        rows = await self.storage.query({**base, "status": on})
+        return rows
 
     def eligible(self, rec: Dict[str, Any], now: datetime) -> bool:
         if not is_status(rec.get("status"), self.rb.on_status):

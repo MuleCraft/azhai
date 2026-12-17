@@ -139,9 +139,11 @@ That slice is also the hackathon demo and the callable judge number.
   `?rebook=…&pack=…` as part of it; the booking is passed to the WebSocket as ConversationRelay
   `<Parameter>`s (`customParameters` in setup). The call only goes ahead if the booking is still
   cancelled and belongs to the number answering. Outbound calls are log-only unless `CALLS_ENABLED=1`.
-- Cancelled bookings: the Sheet <-> record status sync (core/rebook.py, `watches()`) runs for EVERY slot
-  pack with a Sheet view, rebook on or off, so a booking cancelled in the Sheet frees its slot. Only the
-  SMS/call follow-up depends on `rebook.enabled`.
+- Status sync (core/rebook.py, `watches()`): runs for EVERY slot pack with a Sheet view, rebook on or off.
+  Sheet -> record copies any status the pack knows (staff work in the Sheet), so a cancel frees the slot and
+  a status call hears what the shop set. Record -> Sheet copies only a cancel. A cancel is final: putting it
+  back in the Sheet is undone once and logged, never copied. One Sheet read per round, every 180 s for sync
+  alone (Sheets has one writer queue). Only the SMS/call follow-up depends on `rebook.enabled`.
 - ConversationRelay `prompt` messages carry no recognition confidence, so "fall back to
   English on low confidence" (US-6) has to be inferred (e.g. repeated misunderstandings).
 - On Windows, `zoneinfo` needs the `tzdata` package (no system time-zone database).
