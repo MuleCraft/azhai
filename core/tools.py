@@ -282,7 +282,10 @@ class ToolRuntime:
 
     async def _t_create_request(self, args: Dict[str, Any], s: "Session") -> Dict[str, Any]:
         if args.get("caller_confirmed") is not True:
-            return {"ok": False, "error": "nothing was saved: read the details back and get a clear yes first"}
+            return {"ok": False, "error": "nothing was saved: caller_confirmed was not true",
+                    "next": "if the caller already said yes to your read-back (yes, okay, correct, ஆமா, ஓகே, சரி, "
+                            "கரெக்ட், हाँ, ठीक है), call create_request again now with caller_confirmed true; "
+                            "otherwise read the details back and ask"}
         missing = self.pack.missing(s.slots)
         if missing:
             return {"ok": False, "error": "nothing was saved: details missing", "missing": missing}
@@ -339,6 +342,10 @@ class ToolRuntime:
         log.info("captured %s (%s)", ref, self.pack.service_type)
         done = {"ok": True, "reference": ref, "reference_spoken": " ".join(ref),
                 "sms": "an SMS confirmation will follow" if sms and self.pack.fulfillment else "no SMS for this service"}
+        if s.rebook:                             # a follow-up call after a cancel: the new booking settles it
+            s.rebook["rebooked"] = ref
+            done["note"] = ("the new booking is saved and stands; from now on a 'no' only means they need nothing "
+                            "more: thank them, say goodbye and end_call with reason caller_done")
         return done
 
     async def _t_check_request_status(self, args: Dict[str, Any], s: "Session") -> Dict[str, Any]:

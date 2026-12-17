@@ -101,8 +101,11 @@ Nearest free times (already checked, same {what}): {times}
   find_free_slots. Never offer the cancelled time again.
 - Their other details are already saved; only the new date and time are needed: save them with collect_slots,
   read the booking back and, after a clear yes, call create_request with caller_confirmed true.
-- If they do not want a new booking, apologise once for the trouble, say goodbye and call end_call with
-  reason caller_done.
+- Only BEFORE a new booking is saved: if they do not want a new time, apologise once for the trouble, say
+  goodbye and call end_call with reason caller_done.
+- Once create_request has succeeded, the new booking stands and the cancellation is dealt with. A "no" after
+  that (to "anything else?") only means they need nothing more: thank them, say goodbye and call end_call
+  with reason caller_done. Never say the new booking is cancelled or not needed.
 """
 
 # The caller chose the call language in the menu: stay in it (the speech voice is set for that language).

@@ -462,3 +462,32 @@ def test_status_sync_alone_reads_the_sheet_every_3_minutes():
     from core.rebook import SYNC_ONLY_SECONDS
     assert watcher(MemoryStorage(), pack=load_pack("doctor")).interval == SYNC_ONLY_SECONDS == 180
     assert watcher(MemoryStorage()).interval == 60                       # follow-up on: as the pack says
+
+
+# ---- real-call fixes: after the new booking, "no" means "nothing else"; a yes already given is not asked again
+
+async def test_after_rebooking_a_no_means_nothing_else_not_cancel():
+    rt = ToolRuntime(DOCTOR, MemoryStorage(), Outbox(), "default", clock=lambda: NOW)
+    s = Session("CA1", "ta-IN", DOCTOR, caller=CUSTOMER, fixed_language=True,
+                rebook=call_context(DOCTOR, booking(), []))
+    assert "Once create_request has succeeded, the new booking stands" in s.history[0]["content"]
+    s.slots = booking_details(DOCTOR, booking())
+    await rt.run("collect_slots", {"appointment_date": "2026-12-12", "appointment_time": "10:30"}, s)
+    done = await rt.run("create_request", {"caller_confirmed": True}, s)
+    assert done["ok"] and "a 'no' only means they need nothing more" in done["note"]
+    assert s.rebook["rebooked"] == done["reference"]
+    assert Session.from_state(s.to_state(), DOCTOR).rebook["rebooked"] == done["reference"]
+
+
+async def test_an_ordinary_booking_gets_no_rebook_note():
+    rt = ToolRuntime(DOCTOR, MemoryStorage(), Outbox(), "default", clock=lambda: NOW)
+    s = Session("CA2", "en-IN", DOCTOR, caller=CUSTOMER)
+    await rt.run("collect_slots", {"patient_name": "Uma", "specialty": "general physician",
+                                   "appointment_date": "2026-12-12", "appointment_time": "10:30"}, s)
+    assert "note" not in await rt.run("create_request", {"caller_confirmed": True}, s)
+
+
+async def test_without_the_confirmation_flag_the_model_is_told_to_retry_if_yes_was_said():
+    rt = ToolRuntime(DOCTOR, MemoryStorage(), Outbox(), "default", clock=lambda: NOW)
+    res = await rt.run("create_request", {}, Session("CA3", "ta-IN", DOCTOR, caller=CUSTOMER))
+    assert not res["ok"] and "ஓகே" in res["next"] and "caller_confirmed true" in res["next"]
