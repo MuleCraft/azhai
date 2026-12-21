@@ -13,7 +13,9 @@ from typing import Dict, List, Optional
 LANGUAGES: Dict[str, Dict] = {
     "ta-IN": {
         "name": "Tamil",
-        "tts": "Google", "stt": "Google", "model": "long",
+        # Deepgram (Twilio's default Deepgram model for Tamil): Google "long" went silent on real calls and
+        # missed short answers; Deepgram heard everyday spoken Tamil with English words (tested Dec 2026).
+        "tts": "Google", "stt": "Deepgram", "model": "",
         "voice": "ta-IN-Chirp3-HD-Aoede",           # Google's natural (generative) Tamil voice
         "words": ["tamil", "thamizh", "tamizh", "thamil", "தமிழ்"],
         "choose": "வணக்கம்! கால் பண்ணதுக்கு நன்றி. தமிழ்ல பேச {key} அழுத்துங்க, இல்லனா 'தமிழ்'னு சொல்லுங்க.",
@@ -21,7 +23,7 @@ LANGUAGES: Dict[str, Dict] = {
     "en-IN": {
         "name": "English",
         # "telephony": Google's model for phone audio (Twilio's default). "long" missed short answers
-        # and spelled letters on a real call. Tamil and Hindi stay on "long" until tested on real calls.
+        # and spelled letters on a real call.
         "tts": "Google", "stt": "Google", "model": "telephony",
         "voice": "en-IN-Chirp3-HD-Aoede",
         "words": ["english", "inglish", "ingleesh", "இங்கிலீஷ்", "ஆங்கிலம்", "अंग्रेज़ी", "इंग्लिश"],
@@ -29,7 +31,9 @@ LANGUAGES: Dict[str, Dict] = {
     },
     "hi-IN": {
         "name": "Hindi",
-        "tts": "Google", "stt": "Google", "model": "long",
+        # Deepgram Nova-3 (Hindi since Nov 2025, built for Hinglish: Hindi with English words). Google "long"
+        # dropped whole answers on a real call ("are you there?" while the caller was talking).
+        "tts": "Google", "stt": "Deepgram", "model": "nova-3-general",
         "voice": "hi-IN-Chirp3-HD-Aoede",
         "words": ["hindi", "हिंदी", "हिन्दी", "ஹிந்தி"],
         "choose": "नमस्ते! हिंदी के लिए {key} दबाएँ, या हिंदी बोलें।",

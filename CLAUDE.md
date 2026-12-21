@@ -130,8 +130,9 @@ That slice is also the hackathon demo and the callable judge number.
   `multi` not to cover Tamil. So the menu (core/menu.py) asks the caller to pick a language
   (keypad or voice) and switches with a ConversationRelay `language` message, and a single-service
   line uses its own `AZHAI_DEFAULT_LOCALE`, never `multi`. Providers, models and voices per language
-  are in core/languages.py; real calls showed Deepgram `nova-3` hears Tamil far better
-  (`AZHAI_STT=ta-IN=Deepgram`) and Google `telephony` suits English.
+  are in core/languages.py. Defaults from real calls: Deepgram for Tamil (Google `long` went silent),
+  Deepgram `nova-3-general` for Hindi (Google `long` dropped whole answers; Nova-3 handles Hinglish),
+  Google `telephony` for English. `AZHAI_STT` overrides them per language to compare.
 - Tamil speech recognition writes English words as they sound, in Tamil letters ("வெண்ணஸ்டே" for
   Wednesday). The engine rules teach the model to read days and times by sound; each pack's
   prompt.md lists its own such words (core/ names no service words).

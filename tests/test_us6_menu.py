@@ -163,7 +163,7 @@ def test_twiml_sets_up_both_languages_and_the_keypad(app):
     xml = TestClient(app).post("/voice").text
     assert 'language="ta-IN" dtmfDetection="true"' in xml and "welcomeGreeting" not in xml
     assert ('<Language code="ta-IN" ttsProvider="Google" voice="ta-IN-Chirp3-HD-Aoede" '
-            'transcriptionProvider="Google" speechModel="long" />') in xml
+            'transcriptionProvider="Deepgram" />') in xml               # Twilio's default Deepgram model
     assert ('<Language code="en-IN" ttsProvider="Google" voice="en-IN-Chirp3-HD-Aoede" '
             'transcriptionProvider="Google" speechModel="telephony" />') in xml
 
@@ -278,3 +278,10 @@ def test_a_single_service_line_uses_its_own_language_not_multi(monkeypatch):
         xml = client.post("/voice", data={"From": "+919800000001"}).text
     assert 'language="multi"' not in xml and 'language="ta-IN"' in xml
     assert '<Language code="ta-IN" ttsProvider="Google" voice="ta-IN-Chirp3-HD-Aoede" transcriptionProvider="Deepgram" />' in xml
+
+
+def test_hindi_is_heard_by_deepgram_nova_3():
+    from core.languages import twiml_language_elements
+    xml = twiml_language_elements(["hi-IN"], {}, {})
+    assert ('<Language code="hi-IN" ttsProvider="Google" voice="hi-IN-Chirp3-HD-Aoede" '
+            'transcriptionProvider="Deepgram" speechModel="nova-3-general" />') in xml
