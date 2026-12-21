@@ -26,7 +26,7 @@ the rules that keep the codebase clean.
 
 **The engine is a product; the use cases are config.**
 
-- A new use case (water can, grocery, doctor…) is a **pack** in `/packs` — never an
+- A new use case (water can, doctor, car service…) is a **pack** in `/packs` — never an
   edit to `/core`.
 - A new destination (a CRM, a webhook) is an **adapter** in `/adapters` — never an
   edit to `/core`.
@@ -121,9 +121,34 @@ That slice is also the hackathon demo and the callable judge number.
   through a **single serialized writer**.
 - Supabase/Postgres: use the **connection pooler** (Supavisor/PgBouncer), not direct
   connections — a voice app opens many short-lived ones.
+  With the transaction pooler, asyncpg needs `statement_cache_size=0` (set in the adapter).
 - Tamil/Hindi speech quality varies by STT model and TTS voice → **test each language
   on real calls early**; keep English as the reliable fallback. This is the single
   biggest quality risk.
+- Twilio's per-language defaults put **Tamil (ta-IN) speech recognition on Google
+  (`long` model)**, while `language="multi"` auto-detection requires Deepgram. Expect
+  `multi` not to cover Tamil. So the menu (core/menu.py) asks the caller to pick a language
+  (keypad or voice) and switches with a ConversationRelay `language` message, and a single-service
+  line uses its own `AZHAI_DEFAULT_LOCALE`, never `multi`. Providers, models and voices per language
+  are in core/languages.py; real calls showed Deepgram `nova-3` hears Tamil far better
+  (`AZHAI_STT=ta-IN=Deepgram`) and Google `telephony` suits English.
+- Tamil speech recognition writes English words as they sound, in Tamil letters ("வெண்ணஸ்டே" for
+  Wednesday). The engine rules teach the model to read days and times by sound; each pack's
+  prompt.md lists its own such words (core/ names no service words).
+- Rebook follow-up calls (core/rebook.py): Twilio signs the FULL webhook URL, so /voice validates
+  `?rebook=…&pack=…` as part of it; the booking is passed to the WebSocket as ConversationRelay
+  `<Parameter>`s (`customParameters` in setup). The call only goes ahead if the booking is still
+  cancelled and belongs to the number answering. Outbound calls are log-only unless `CALLS_ENABLED=1`.
+- Status sync (core/rebook.py, `watches()`): runs for EVERY slot pack with a Sheet view, rebook on or off.
+  Sheet -> record copies any status the pack knows (staff work in the Sheet), so a cancel frees the slot and
+  a status call hears what the shop set. Record -> Sheet copies only a cancel. A cancel is final: putting it
+  back in the Sheet is undone once and logged, never copied. One Sheet read per round, every 180 s for sync
+  alone (Sheets has one writer queue). Only the SMS/call follow-up depends on `rebook.enabled`.
+- ConversationRelay `prompt` messages carry no recognition confidence, so "fall back to
+  English on low confidence" (US-6) has to be inferred (e.g. repeated misunderstandings).
+- On Windows, `zoneinfo` needs the `tzdata` package (no system time-zone database).
+- No Redis on a Windows dev PC: leave `REDIS_URL` empty (sessions in memory). Hosting uses Redis
+  (docker compose, or a managed Redis); the app refuses to start if `REDIS_URL` is set but unreachable.
 
 ---
 

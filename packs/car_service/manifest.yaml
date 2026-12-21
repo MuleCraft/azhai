@@ -1,0 +1,78 @@
+id: car_service
+title: Car service and water wash
+service_type: car_service
+locales: [en-IN, ta-IN, hi-IN]
+
+greeting:
+  en-IN: "Hello, this is Sri Murugan Car Care. Would you like a water wash, a general service, or both?"
+  ta-IN: "வணக்கம், இது ஸ்ரீ முருகன் கார் கேர். வாட்டர் வாஷ், ஜெனரல் சர்வீஸ், அல்லது இரண்டும் வேண்டுமா?"
+  hi-IN: "नमस्ते, यह श्री मुरुगन कार केयर है। वॉटर वॉश, जनरल सर्विस, या दोनों चाहिए?"
+
+greeting_returning:
+  en-IN: "Hello {{customer_name}}, welcome back to Sri Murugan Car Care! Is it for your {{car_model}} again?"
+  ta-IN: "வணக்கம் {{customer_name}}, ஸ்ரீ முருகன் கார் கேருக்கு மீண்டும் வருக! இந்த முறையும் உங்கள் {{car_model}}-க்கா?"
+  hi-IN: "नमस्ते {{customer_name}}, श्री मुरुगन कार केयर में फिर से स्वागत है! क्या इस बार भी आपकी {{car_model}} के लिए?"
+
+statuses: ["Booked", "Completed", "Cancelled"]
+
+menu:
+  name: { en-IN: "car service", ta-IN: "கார் சர்வீஸ்", hi-IN: "कार सर्विस" }   # "wash" still routes here (keywords)
+  keywords: [car service, car wash, water wash, wash, washing, servicing, garage, கார் சர்வீஸ், கார் வாஷ், வாட்டர் வாஷ், கார், कार सर्विस, कार वॉश]
+  description: "book a car water wash or general service at the garage (morning or evening session)"
+
+slots:
+  - { name: customer_name, prompt: "What name should the booking be under?", remember: true }
+  - { name: car_model, prompt: "Which car is it (make and model, e.g. Maruti Swift)?", remember: true }
+  - { name: service_kind, prompt: "Water wash, general service, or both?", type: enum, values: [water_wash, general_service, both],
+      aliases: { water_wash: [wash, car wash, washing, water service, வாஷ், வாட்டர் வாஷ், वॉश],
+                 general_service: [service, servicing, full service, checkup, சர்வீஸ், சர்வீசிங், सर्विस],
+                 both: [wash and service, service and wash, rendum, ரெண்டும், दोनों] } }
+  - { name: appointment_date, prompt: "Which day?", type: date }
+  # A session start time: 09:00 is the morning session, 14:00 the evening session.
+  - { name: appointment_time, prompt: "Morning session (from 9 am) or evening session (from 2 pm)?", type: time }
+
+# Slot booking with room for 6 cars per session: Postgres reserves each place atomically.
+shape: slot
+ref_prefix: CS
+storage: postgres
+# LLD §10: Postgres is the record; the shop's Google Sheet gets a copy (a view) via the outbox.
+fulfillment: [sheets, owner, notify, webhook]
+
+schedule:
+  timezone: Asia/Kolkata
+  slot_minutes: 240          # one slot per session: 09:00-13:00 and 14:00-18:00
+  capacity: 6                # cars per session
+  days_ahead: 14
+  min_notice_minutes: 60
+  hours:
+    mon: ["09:00-13:00", "14:00-18:00"]
+    tue: ["09:00-13:00", "14:00-18:00"]
+    wed: ["09:00-13:00", "14:00-18:00"]
+    thu: ["09:00-13:00", "14:00-18:00"]
+    fri: ["09:00-13:00", "14:00-18:00"]
+    sat: ["09:00-13:00", "14:00-18:00"]
+    # sun: closed
+
+confirmation_sms:
+  en-IN: "Sri Murugan Car Care: {{service_kind}} for your {{car_model}} on {{appointment_date}}, session from {{appointment_time}}. Ref {{ref}}."
+  ta-IN: "ஸ்ரீ முருகன் கார் கேர்: உங்கள் {{car_model}}, {{service_kind}}, {{appointment_date}} அன்று {{appointment_time}} முதல். எண் {{ref}}."
+  hi-IN: "श्री मुरुगन कार केयर: आपकी {{car_model}}, {{service_kind}}, {{appointment_date}} को {{appointment_time}} से। संख्या {{ref}}।"
+
+# Alert to the shop/clinic (number from AZHAI_OWNER_PHONES, never in the repo). English, like the stored data.
+owner_sms: "New car booking {{ref}}: {{service_kind}} for {{customer_name}} ({{car_model}}), {{appointment_date}} session {{appointment_time}}. Caller {{caller}}."
+
+# Optional (off by default): when the garage marks a booking Cancelled, text the customer and have the AI call
+# them to offer the nearest free sessions. Turn on with enabled: true (real calls also need CALLS_ENABLED=1).
+rebook:
+  enabled: false
+  on_status: Cancelled
+  call: true
+  call_hours: "09:00-20:00"
+  sms:
+    en-IN: "Sri Murugan Car Care: sorry, your booking {{ref}} for your {{car_model}} on {{date}} had to be cancelled. We will call you to book a new session."
+    ta-IN: "ஸ்ரீ முருகன் கார் கேர்: மன்னிக்கவும், {{date}} அன்று உங்கள் {{car_model}} புக்கிங் ({{ref}}) ரத்து செய்யப்பட்டது. புதிய நேரம் பதிவு செய்ய நாங்கள் அழைப்போம்."
+    hi-IN: "श्री मुरुगन कार केयर: माफ़ कीजिए, {{date}} की आपकी {{car_model}} बुकिंग ({{ref}}) रद्द करनी पड़ी। नया समय बुक करने के लिए हम आपको कॉल करेंगे।"
+  greeting:
+    en-IN: "Hello {{customer_name}}, this is the AI assistant of Sri Murugan Car Care. I'm sorry, the garage had to cancel your booking for your {{car_model}}. Would you like me to book the nearest free session?"
+    ta-IN: "வணக்கம் {{customer_name}}, நான் ஸ்ரீ முருகன் கார் கேரோட AI அசிஸ்டன்ட் பேசுறேன். மன்னிக்கணும், உங்க {{car_model}} புக்கிங்கை கேன்சல் பண்ண வேண்டியதாயிடுச்சு. பக்கத்துல ஃப்ரீயா இருக்கிற செஷன்ல புக் பண்ணட்டுமா?"
+    hi-IN: "नमस्ते {{customer_name}}, मैं श्री मुरुगन कार केयर की AI असिस्टेंट बोल रही हूँ। माफ़ कीजिए, आपकी {{car_model}} की बुकिंग कैंसल करनी पड़ी। क्या मैं सबसे नज़दीकी खाली सेशन बुक कर दूँ?"
