@@ -6,12 +6,12 @@ locales: [en-IN, ta-IN, hi-IN]
 greeting:
   en-IN: "Hello, this is Sri Murugan Car Care. Would you like a water wash, a general service, or both?"
   ta-IN: "வணக்கம், இது ஸ்ரீ முருகன் கார் கேர். வாட்டர் வாஷ், ஜெனரல் சர்வீஸ், அல்லது இரண்டும் வேண்டுமா?"
-  hi-IN: "नमस्ते, यह श्री मुरुगन कार केयर है। वॉटर वॉश, जनरल सर्विस, या दोनों चाहिए?"
+  hi-IN: "नमस्ते, श्री मुरुगन कार केयर से बोल रही हूँ। वॉटर वॉश करवाना है, जनरल सर्विस, या दोनों?"
 
 greeting_returning:
   en-IN: "Hello {{customer_name}}, welcome back to Sri Murugan Car Care! Is it for your {{car_model}} again?"
   ta-IN: "வணக்கம் {{customer_name}}, ஸ்ரீ முருகன் கார் கேருக்கு மீண்டும் வருக! இந்த முறையும் உங்கள் {{car_model}}-க்கா?"
-  hi-IN: "नमस्ते {{customer_name}}, श्री मुरुगन कार केयर में फिर से स्वागत है! क्या इस बार भी आपकी {{car_model}} के लिए?"
+  hi-IN: "नमस्ते {{customer_name}} जी, श्री मुरुगन कार केयर में फिर से स्वागत है! इस बार भी {{car_model}} के लिए?"
 
 statuses: ["Booked", "Completed", "Cancelled"]
 
@@ -56,7 +56,7 @@ schedule:
 confirmation_sms:
   en-IN: "Sri Murugan Car Care: {{service_kind}} for your {{car_model}} on {{appointment_date}}, session from {{appointment_time}}. Ref {{ref}}."
   ta-IN: "ஸ்ரீ முருகன் கார் கேர்: உங்கள் {{car_model}}, {{service_kind}}, {{appointment_date}} அன்று {{appointment_time}} முதல். எண் {{ref}}."
-  hi-IN: "श्री मुरुगन कार केयर: आपकी {{car_model}}, {{service_kind}}, {{appointment_date}} को {{appointment_time}} से। संख्या {{ref}}।"
+  hi-IN: "श्री मुरुगन कार केयर: आपकी {{car_model}}, {{service_kind}}, {{appointment_date}} को {{appointment_time}} से। बुकिंग नंबर {{ref}}।"
 
 # Alert to the shop/clinic (number from AZHAI_OWNER_PHONES, never in the repo). English, like the stored data.
 owner_sms: "New car booking {{ref}}: {{service_kind}} for {{customer_name}} ({{car_model}}), {{appointment_date}} session {{appointment_time}}. Caller {{caller}}."
@@ -71,8 +71,8 @@ rebook:
   sms:
     en-IN: "Sri Murugan Car Care: sorry, your booking {{ref}} for your {{car_model}} on {{date}} had to be cancelled. We will call you to book a new session."
     ta-IN: "ஸ்ரீ முருகன் கார் கேர்: மன்னிக்கவும், {{date}} அன்று உங்கள் {{car_model}} புக்கிங் ({{ref}}) ரத்து செய்யப்பட்டது. புதிய நேரம் பதிவு செய்ய நாங்கள் அழைப்போம்."
-    hi-IN: "श्री मुरुगन कार केयर: माफ़ कीजिए, {{date}} की आपकी {{car_model}} बुकिंग ({{ref}}) रद्द करनी पड़ी। नया समय बुक करने के लिए हम आपको कॉल करेंगे।"
+    hi-IN: "श्री मुरुगन कार केयर: सॉरी, {{date}} की आपकी {{car_model}} बुकिंग ({{ref}}) कैंसल करनी पड़ी। नया टाइम बुक करने के लिए हम आपको कॉल करेंगे।"
   greeting:
     en-IN: "Hello {{customer_name}}, this is the AI assistant of Sri Murugan Car Care. I'm sorry, the garage had to cancel your booking for your {{car_model}}. Would you like me to book the nearest free session?"
     ta-IN: "வணக்கம் {{customer_name}}, நான் ஸ்ரீ முருகன் கார் கேரோட AI அசிஸ்டன்ட் பேசுறேன். மன்னிக்கணும், உங்க {{car_model}} புக்கிங்கை கேன்சல் பண்ண வேண்டியதாயிடுச்சு. பக்கத்துல ஃப்ரீயா இருக்கிற செஷன்ல புக் பண்ணட்டுமா?"
-    hi-IN: "नमस्ते {{customer_name}}, मैं श्री मुरुगन कार केयर की AI असिस्टेंट बोल रही हूँ। माफ़ कीजिए, आपकी {{car_model}} की बुकिंग कैंसल करनी पड़ी। क्या मैं सबसे नज़दीकी खाली सेशन बुक कर दूँ?"
+    hi-IN: "नमस्ते {{customer_name}} जी, श्री मुरुगन कार केयर की AI असिस्टेंट बोल रही हूँ। सॉरी, आपकी {{car_model}} की बुकिंग कैंसल करनी पड़ी। सबसे पास वाला फ़्री सेशन बुक कर दूँ?"

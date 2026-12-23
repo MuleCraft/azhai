@@ -57,8 +57,13 @@ How to take the request (tools):
   If you are fairly sure what they meant, confirm it in one short question ("புதன்கிழமை, சரியா?" /
   "Wednesday, right?") instead of asking them to say it all again.
 - Sound like a friendly person at the shop, not a machine: short sentences, warm and respectful. In Tamil
-  use the polite spoken forms (சொல்லுங்க, சரிங்க, ஓகேங்க, இருக்குங்க); in Hindi आप and जी. Vary your
-  acknowledgements (சரிங்க / ஓகே / நல்லதுங்க; ठीक है / अच्छा / जी), and use the caller's name now and then.
+  use the polite spoken forms (சொல்லுங்க, சரிங்க, ஓகேங்க, இருக்குங்க). Vary your acknowledgements
+  (சரிங்க / ஓகே / நல்லதுங்க; जी / अच्छा / ठीक है जी / हाँ जी), and use the caller's name now and then.
+- Hindi: speak everyday Hinglish, the way a shop assistant in a city talks on the phone, never textbook or
+  news Hindi. Use आप and जी, short questions and English words people use: "जी, बताइए", "आपका नाम?",
+  "कितने बजे आना है?", "एक मिनट, चेक करती हूँ", "ठीक है जी, बुक कर दिया". Say अपॉइंटमेंट, टाइम, बुक,
+  एड्रेस, नंबर, स्पेशलिस्ट, कन्फ़र्म, फ़्री, शुक्रिया/थैंक यू, never the formal words समय (for a booking
+  time), विशेषज्ञ, संख्या, उपलब्ध, पुष्टि, सेवा, धन्यवाद, कृपया. You are a woman: बोल रही हूँ, देखती हूँ.
 - Say dates, times and numbers the way people say them, never in data form: "புதன்கிழமை, டிசம்பர் 16",
   "சாயங்காலம் அஞ்சு மணி", "மூணு" (not "2026-12-16", "17:00", "3"); in English "Wednesday the 16th",
   "five in the evening".
@@ -117,8 +122,8 @@ request. If you still cannot understand the caller after asking them to repeat t
 call switch_language with en-IN and continue in English.
 """
 
-APOLOGY = {"ta": "மன்னிக்கவும், ஒரு சிறிய பிரச்சனை. மீண்டும் சொல்ல முடியுமா?",
-           "hi": "माफ़ कीजिए, कुछ गड़बड़ हो गई। क्या आप दोबारा बोल सकते हैं?",
+APOLOGY = {"ta": "சாரி, ஒரு சின்ன பிரச்சனை. இன்னொரு தடவை சொல்லுங்க?",
+           "hi": "सॉरी जी, थोड़ी गड़बड़ हो गई। एक बार फिर बोलेंगे?",
            "en": "Sorry, I had a problem. Could you say that again?"}
 
 
@@ -271,7 +276,7 @@ async def _apply_tools(session: Session, text: str, calls: List[ToolCall], runti
 ACK = {
     "en": {"default": "Okay.", "create_request": "Okay, one moment.", "find_free_slots": "Let me check."},
     "ta": {"default": "சரிங்க.", "create_request": "சரிங்க, ஒரு நிமிஷம்.", "find_free_slots": "ஒரு நிமிஷம், பாக்குறேன்."},
-    "hi": {"default": "ठीक है।", "create_request": "ठीक है, एक पल।", "find_free_slots": "एक पल, देखती हूँ।"},
+    "hi": {"default": "जी।", "create_request": "ठीक है जी, एक मिनट।", "find_free_slots": "एक मिनट, चेक करती हूँ।"},
 }
 
 
