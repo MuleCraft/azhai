@@ -140,6 +140,11 @@ That slice is also the hackathon demo and the callable judge number.
   `?rebook=…&pack=…` as part of it; the booking is passed to the WebSocket as ConversationRelay
   `<Parameter>`s (`customParameters` in setup). The call only goes ahead if the booking is still
   cancelled and belongs to the number answering. Outbound calls are log-only unless `CALLS_ENABLED=1`.
+- Every `<Connect>` has `action=/relay-ended`. A session that ends `failed` because speech recognition
+  failed (Twilio says e.g. "Deepgram connection attempt timed out") is reconnected ONCE with Google
+  recognition; the saved session carries on after a short "the line broke up" line. Anything else hangs up.
+- Calls we place (call_me.py, the rebook callback) use Twilio answering-machine detection: /voice hangs up
+  on `AnsweredBy` machine_*/fax ("unknown" goes ahead). `call_me.py --no-voicemail-check` for the video.
 - Status sync (core/rebook.py, `watches()`): runs for EVERY slot pack with a Sheet view, rebook on or off.
   Sheet -> record copies any status the pack knows (staff work in the Sheet), so a cancel frees the slot and
   a status call hears what the shop set. Record -> Sheet copies only a cancel. A cancel is final: putting it

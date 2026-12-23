@@ -5,6 +5,11 @@ are off on an Indian SIM). Twilio rings your mobile from TWILIO_PHONE_NUMBER; wh
 call is the same conversation as an incoming one. It costs Twilio credit, nothing on your SIM.
 
     python scripts/call_me.py +91XXXXXXXXXX
+    python scripts/call_me.py +91XXXXXXXXXX --no-voicemail-check   (for recording the demo video)
+
+Voicemail is detected (Twilio answering-machine detection) and hung up on, so an unanswered test call
+costs a few seconds, not a minute. Detection adds 2-3 s of silence after you answer; turn it off with
+--no-voicemail-check when the start of the call must sound natural, e.g. for the video.
 
 Needs the server and ngrok running, PUBLIC_BASE_URL set, and the destination country turned on in
 Twilio's Voice Geographic Permissions (India for +91). Reads .env; never prints the auth token.
@@ -32,15 +37,21 @@ def read_env(path: Path) -> dict:
 
 
 def main() -> None:
-    if len(sys.argv) != 2 or not re.fullmatch(r"\+\d{8,15}", sys.argv[1]):
-        sys.exit("usage: python scripts/call_me.py +91XXXXXXXXXX   (your mobile, with the country code)")
-    to = sys.argv[1]
+    args = [a for a in sys.argv[1:] if a != "--no-voicemail-check"]
+    detect = "--no-voicemail-check" not in sys.argv[1:]
+    if len(args) != 1 or not re.fullmatch(r"\+\d{8,15}", args[0]):
+        sys.exit("usage: python scripts/call_me.py +91XXXXXXXXXX [--no-voicemail-check]   "
+                 "(your mobile, with the country code)")
+    to = args[0]
     env = read_env(Path(__file__).resolve().parent.parent / ".env")
     sid, tok = env.get("TWILIO_ACCOUNT_SID", ""), env.get("TWILIO_AUTH_TOKEN", "")
     from_number, base = env.get("TWILIO_PHONE_NUMBER", ""), env.get("PUBLIC_BASE_URL", "").rstrip("/")
     if not (sid and tok and from_number and base.startswith("https://")):
         sys.exit("Set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER and an https PUBLIC_BASE_URL in .env")
-    data = urllib.parse.urlencode({"To": to, "From": from_number, "Url": f"{base}/voice", "Method": "POST"}).encode()
+    fields = {"To": to, "From": from_number, "Url": f"{base}/voice", "Method": "POST"}
+    if detect:
+        fields.update({"MachineDetection": "Enable", "MachineDetectionTimeout": "8"})
+    data = urllib.parse.urlencode(fields).encode()
     req = urllib.request.Request(f"https://api.twilio.com/2010-04-01/Accounts/{sid}/Calls.json", data=data,
                                  headers={"Authorization": "Basic " + base64.b64encode(f"{sid}:{tok}".encode()).decode()})
     try:

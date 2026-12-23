@@ -136,6 +136,29 @@ class PackRuntime:
                         if watches(pack, self.view is not None) else None)
 
 
+HANGUP = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Hangup/></Response>"
+
+# Twilio's answering-machine detection (MachineDetection on calls we place): a voicemail or fax gets no
+# conversation. "unknown" goes ahead: hanging up on a real person is worse than talking to a recording.
+NOT_A_PERSON = ("machine_start", "machine_end_beep", "machine_end_silence", "machine_end_other", "fax")
+
+# Said when a call is reconnected after speech recognition failed (the caller heard a short break).
+RECONNECTED = {"ta": "சாரி, லைன் கொஞ்சம் கட் ஆயிடுச்சு. சொல்லுங்க.",
+               "hi": "सॉरी जी, लाइन थोड़ी कट गई थी। बोलिए।",
+               "en": "Sorry, the line broke up for a moment. Please go on."}
+
+
+def speech_failure(text: str) -> bool:
+    """A session that ended because speech recognition failed (e.g. "Deepgram connection attempt timed out")."""
+    t = (text or "").lower()
+    return any(w in t for w in ("deepgram", "transcription", "speech", "stt"))
+
+
+def google_speech(codes: List[str]) -> Dict[str, Dict[str, str]]:
+    """Speech recognition on Google for every language: the fallback when Deepgram fails on a call."""
+    return {c: {"stt": "Google", "model": "telephony" if c.startswith("en") else ""} for c in codes}
+
+
 def customer_number(fields: Dict[str, Any]) -> Optional[str]:
     """The customer's phone: From on an incoming call; To on a call we placed (scripts/call_me.py,
     an outbound trigger), where From is our own Twilio number. Works for the /voice form
@@ -293,13 +316,15 @@ def create_app() -> FastAPI:
         if not is_valid(settings, url, params, request.headers.get("X-Twilio-Signature")):
             return Response(status_code=403)
         ws_url = settings.public_base_url.rstrip("/").replace("http", "ws", 1) + "/ws"
+        if params.get("AnsweredBy") in NOT_A_PERSON:
+            log.info("call sid=%s answered by %s: hung up (voicemail)", params.get("CallSid"), params["AnsweredBy"])
+            return Response(content=HANGUP, media_type="text/xml")
         rebook_id, rebook_pack = request.query_params.get("rebook"), request.query_params.get("pack")
         if rebook_id:
             booking = await rebook_booking(rebook_pack, rebook_id, customer_number(params))
             if booking is None:
                 log.warning("follow-up call refused: booking not found, not cancelled or another number")
-                return Response(content="<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Hangup/></Response>",
-                                media_type="text/xml")
+                return Response(content=HANGUP, media_type="text/xml")
             pack, loc = runtimes[rebook_pack].pack, rebook_locale(booking)
             codes = languages or [loc]
             relay = (f"<ConversationRelay url={quoteattr(ws_url)} welcomeGreeting={quoteattr(rebook_greeting(pack, booking, loc))} "
@@ -324,8 +349,48 @@ def create_app() -> FastAPI:
                      f"language={quoteattr(line[0])} partialPrompts=\"true\">"
                      f"{twiml_language_elements(line, stt_overrides(settings.stt_override), voice_overrides(settings.voice_override))}"
                      "</ConversationRelay>")
-        twiml = f"<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Connect>{relay}</Connect></Response>"
+        twiml = (f"<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Connect action={quoteattr(relay_ended_url)}>"
+                 f"{relay}</Connect></Response>")
         return Response(content=twiml, media_type="text/xml")
+
+    relay_ended_url = settings.public_base_url.rstrip("/") + "/relay-ended"
+    relay_errors: Dict[str, str] = {}            # call sid -> the last relay error this worker saw (bounded)
+
+    @app.post("/relay-ended")
+    async def relay_ended(request: Request) -> Response:
+        """Twilio asks this when a call's ConversationRelay session ends. If it ended because speech
+        recognition failed (a Deepgram timeout), reconnect the same call once with Google recognition: the
+        saved session continues where it was, after a short "the line broke up" line. Otherwise hang up."""
+        form = await request.form()
+        params = {k: str(v) for k, v in form.items()}
+        url = relay_ended_url + (f"?{request.url.query}" if request.url.query else "")
+        if not is_valid(settings, url, params, request.headers.get("X-Twilio-Signature")):
+            return Response(status_code=403)
+        sid = params.get("CallSid", "")
+        why = f"{params.get('ErrorCode', '')} {params.get('ErrorMessage', '')} {relay_errors.pop(sid, '')}"
+        if (params.get("SessionStatus") != "failed" or request.query_params.get("retry") == "1"
+                or not speech_failure(why)):
+            return Response(content=HANGUP, media_type="text/xml")
+        state = (await sessions.load(sid)) if sid else None
+        saved = (state or {}).get("session") or {}
+        loc = saved.get("locale") or ((state or {}).get("menu") or {}).get("locale") or \
+            (languages[0] if languages else settings.default_locale)
+        codes = languages or supported([loc])
+        if loc not in codes:
+            loc = codes[0]
+        ws_url = settings.public_base_url.rstrip("/").replace("http", "ws", 1) + "/ws"
+        # Mid-conversation: say sorry and carry on. Still in the menu (nothing saved): the menu greets again.
+        resumes = bool(saved or (state or {}).get("menu"))
+        greeting = f" welcomeGreeting={quoteattr(RECONNECTED.get(loc.split('-')[0], RECONNECTED['en']))}" if resumes else ""
+        keypad = " dtmfDetection=\"true\"" if menu_mode else ""
+        relay = (f"<ConversationRelay url={quoteattr(ws_url)}{greeting} language={quoteattr(loc)}{keypad} "
+                 f"partialPrompts=\"true\">"
+                 f"{twiml_language_elements(codes, google_speech(codes), voice_overrides(settings.voice_override))}"
+                 "</ConversationRelay>")
+        log.warning("call sid=%s speech recognition failed (%s): reconnecting with Google", sid, why.strip()[:120])
+        return Response(content=(f"<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response>"
+                                 f"<Connect action={quoteattr(relay_ended_url + '?retry=1')}>{relay}</Connect>"
+                                 "</Response>"), media_type="text/xml")
 
     @app.websocket("/ws")
     async def ws(websocket: WebSocket) -> None:
@@ -586,6 +651,10 @@ def create_app() -> FastAPI:
                     session.interrupted, session.heard = True, msg.get("utteranceUntilInterrupt")
                 elif kind == "error":
                     log.warning("relay error: %s", msg.get("description"))
+                    if call["sid"]:
+                        if len(relay_errors) > 1000:
+                            relay_errors.clear()
+                        relay_errors[call["sid"]] = str(msg.get("description") or "")
         except WebSocketDisconnect:
             pass
         finally:

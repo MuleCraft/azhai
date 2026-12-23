@@ -190,8 +190,11 @@ class RebookWatcher:
             rid = rec.get("request_id")
             if not rid or rid in self.queued or not self.eligible(rec, now):
                 continue
-            await self.outbox.enqueue(self.job(rec))
+            added = await self.outbox.enqueue(self.job(rec))
             self.queued.add(rid)
+            if added is False:                    # e.g. after a restart: it was followed up before
+                log.info("cancelled %s was already followed up (%s)", rec.get("ref"), self.pack.service_type)
+                continue
             n += 1
             log.info("follow-up queued for cancelled %s (%s)", rec.get("ref"), self.pack.service_type)
         return n

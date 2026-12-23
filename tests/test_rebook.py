@@ -103,8 +103,9 @@ async def test_a_cancelled_booking_gets_one_sms_and_call_job():
     assert job["fulfillment"] == ["notify", "callback"] and job["caller"] == CUSTOMER
     assert job["sms_text"] == ("Arogya Clinic: sorry, your general physician appointment DR1234 on 2026-12-12 at "
                                "10:15 had to be cancelled. We will call you to book a new time.")
-    # after a restart (a new watcher) or on a second server, the outbox still holds it only once
-    assert await watcher(store, outbox).run_once() == 1 and len(outbox.items) == 1
+    # after a restart (a new watcher) or on a second server, the outbox still holds it only once, and the
+    # new watcher says so instead of "queued"
+    assert await watcher(store, outbox).run_once() == 0 and len(outbox.items) == 1
 
 
 async def test_the_sms_is_in_the_bookings_language():
@@ -212,7 +213,8 @@ async def test_the_call_asks_twilio_to_fetch_the_follow_up_conversation():
     res = await cb.deliver({"caller": CUSTOMER, "rebook_of": "abc", "ref": "DR1234"})
     assert res.ok and res.external_ref == "CA9" and seen["url"].endswith("/Accounts/AC1/Calls.json")
     assert seen["form"] == {"To": CUSTOMER, "From": "+15596489267", "Method": "POST",
-                            "Url": "https://azhai.example.com/voice?rebook=abc&pack=doctor"}
+                            "Url": "https://azhai.example.com/voice?rebook=abc&pack=doctor",
+                            "MachineDetection": "Enable", "MachineDetectionTimeout": "8"}
 
 
 async def test_without_calls_enabled_it_is_only_logged(caplog):
@@ -491,3 +493,84 @@ async def test_without_the_confirmation_flag_the_model_is_told_to_retry_if_yes_w
     rt = ToolRuntime(DOCTOR, MemoryStorage(), Outbox(), "default", clock=lambda: NOW)
     res = await rt.run("create_request", {}, Session("CA3", "ta-IN", DOCTOR, caller=CUSTOMER))
     assert not res["ok"] and "ஓகே" in res["next"] and "caller_confirmed true" in res["next"]
+
+
+# ---- after a restart the log says "already followed up"; voicemail is hung up on; Deepgram failure reconnects
+
+async def test_a_restart_logs_already_followed_up_not_queued(caplog):
+    import logging
+    store, outbox = MemoryStorage(), Outbox()
+    await store.create(booking())
+    await watcher(store, outbox).run_once()
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="azhai.rebook"):
+        assert await watcher(store, outbox).run_once() == 0
+    assert "already followed up" in caplog.text and "follow-up queued" not in caplog.text
+
+
+@pytest.mark.parametrize("who", ["machine_start", "machine_end_beep", "fax"])
+async def test_voicemail_is_hung_up_on(app, who):
+    rec = await _seed(app)
+    xml = TestClient(app).post(f"/voice?rebook={rec['request_id']}&pack=doctor",
+                               data={"To": CUSTOMER, "Direction": "outbound-api", "AnsweredBy": who}).text
+    assert "<Hangup/>" in xml and "ConversationRelay" not in xml
+
+
+@pytest.mark.parametrize("who", ["human", "unknown", ""])
+async def test_a_person_or_unsure_gets_the_conversation(app, who):
+    rec = await _seed(app)
+    xml = TestClient(app).post(f"/voice?rebook={rec['request_id']}&pack=doctor",
+                               data={"To": CUSTOMER, "Direction": "outbound-api", "AnsweredBy": who}).text
+    assert "ConversationRelay" in xml
+
+
+def test_every_relay_reports_back_when_it_ends(app):
+    xml = TestClient(app).post("/voice", data={"From": CUSTOMER}).text
+    assert '<Connect action="https://azhai.example.com/relay-ended">' in xml
+
+
+def _ended(client, query="", **form):
+    return client.post("/relay-ended" + query, data={"CallSid": "CA5", **form}).text
+
+
+async def test_a_deepgram_failure_reconnects_once_with_google_and_says_sorry(app):
+    await app.state.sessions.save("CA5", {"session": {"locale": "ta-IN"}, "menu": None})
+    client = TestClient(app)
+    xml = _ended(client, SessionStatus="failed", ErrorMessage="Deepgram connection attempt timed out after 2s")
+    assert 'language="ta-IN"' in xml and 'welcomeGreeting="சாரி, லைன் கொஞ்சம் கட் ஆயிடுச்சு. சொல்லுங்க."' in xml
+    assert 'transcriptionProvider="Deepgram"' not in xml and 'transcriptionProvider="Google"' in xml
+    assert '<Connect action="https://azhai.example.com/relay-ended?retry=1">' in xml
+    # if Google fails too, the call ends instead of looping
+    assert "<Hangup/>" in _ended(client, "?retry=1", SessionStatus="failed", ErrorMessage="Deepgram timed out")
+
+
+async def test_the_relay_error_seen_on_the_websocket_counts_too(app):
+    client = TestClient(app)
+    with client.websocket_connect("/ws") as ws:
+        ws.send_text(json.dumps({"type": "setup", "callSid": "CA6", "from": CUSTOMER}))
+        ws.receive_text()
+        ws.send_text(json.dumps({"type": "error", "description": "Deepgram connection attempt timed out after 2s"}))
+    xml = client.post("/relay-ended", data={"CallSid": "CA6", "SessionStatus": "failed", "ErrorCode": "64107"}).text
+    assert "ConversationRelay" in xml and 'transcriptionProvider="Google"' in xml
+
+
+@pytest.mark.parametrize("form", [{"SessionStatus": "completed"},                      # the caller hung up
+                                  {"SessionStatus": "ended", "HandoffData": "{}"},    # we ended it
+                                  {"SessionStatus": "failed", "ErrorCode": "39001",
+                                   "ErrorMessage": "Network connection to WebSocket server failed."}])
+def test_any_other_end_just_hangs_up(app, form):
+    assert "<Hangup/>" in _ended(TestClient(app), **form)
+
+
+def test_still_in_the_menu_reconnects_without_the_sorry_line(app):
+    xml = _ended(TestClient(app), SessionStatus="failed", ErrorMessage="Deepgram connection attempt timed out")
+    assert "ConversationRelay" in xml and "welcomeGreeting" not in xml and 'dtmfDetection="true"' in xml
+
+
+def test_relay_ended_needs_twilios_signature(monkeypatch):
+    monkeypatch.setenv("AZHAI_PACK", "water_can,doctor")
+    monkeypatch.setenv("AZHAI_STORAGE", "memory")
+    monkeypatch.setenv("AZHAI_SKIP_SIGNATURE", "0")
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "tok")
+    client = TestClient(core_app.create_app())
+    assert client.post("/relay-ended", data={"CallSid": "CA1", "SessionStatus": "failed"}).status_code == 403
