@@ -1,8 +1,9 @@
 """Demo-video helper: the two take configs, and a reset to run before every take.
 
-    python scripts/demo.py make-env                 # writes .env.take-a and .env.take-d from your .env
+    python scripts/demo.py make-env                 # writes .env.take-a/-d (real calls) and .env.sim-a/-d from your .env
     python scripts/demo.py reset --env .env.take-d  # shows what it would change (nothing is changed)
     python scripts/demo.py reset --env .env.take-d --yes
+    python scripts/demo.py clean --env .env.take-d --yes    # after recording: every demo row gone
 
 Take A: Tamil water can order (water_can only, Tamil greeting, no menu).
 Take D: English doctor booking (water_can + doctor, English first in the language menu).
@@ -13,6 +14,10 @@ own test bookings (tenant "default") stay where they are, and the demo caller is
   1. deletes the demo tenant's rows: Postgres requests, slot holds and outbox jobs, and their Sheet rows
   2. adds 3 made-up sample rows per service, so the Sheet does not look empty on screen
   3. pre-books tomorrow 10:00 with the general physician, so Take D hears "10 is taken" and gets 10:15
+
+The .env.sim-a / .env.sim-d files are the same takes for free practice with scripts/simulate.py: signature
+checks off (the simulator cannot sign), and no SMS and no calls, so a typed booking never texts anyone.
+Use them only with ngrok stopped: with signature checks off, anyone who finds the URL could talk to it.
 
 Sample rows are written straight to the stores, never through the outbox: no SMS, no owner alert.
 Names, addresses and phone numbers are made up (+91 00000 0000x cannot be a real number).
@@ -50,6 +55,9 @@ TAKES: Dict[str, Dict[str, str]] = {
         "AZHAI_TENANT": DEMO_TENANT,
     },
 }
+SIM_SAFE = {"AZHAI_SKIP_SIGNATURE": "1", "SMS_ENABLED": "0", "CALLS_ENABLED": "0"}   # local practice only
+TAKES[".env.sim-a"] = {**TAKES[".env.take-a"], **SIM_SAFE}
+TAKES[".env.sim-d"] = {**TAKES[".env.take-d"], **SIM_SAFE}
 
 # Made-up sample rows shown in the Sheet (the rules: fictional names, no real phone numbers).
 SAMPLES: Dict[str, List[Dict[str, Any]]] = {
@@ -196,7 +204,8 @@ def sheet_reset(sheet_id: str, credentials: str, tenant: str, services: List[str
             table.append(rec["service_type"], rec)
 
 
-async def reset(env_file: Path, wanted: Optional[date], apply: bool) -> None:
+async def reset(env_file: Path, wanted: Optional[date], apply: bool, seed: bool = True) -> None:
+    """Delete the demo tenant's rows, then (seed=True) add the sample rows; seed=False is the clean-up."""
     env = read_env(env_file)
     tenant = env.get("AZHAI_TENANT", "default")
     if tenant == "default":
@@ -207,12 +216,13 @@ async def reset(env_file: Path, wanted: Optional[date], apply: bool) -> None:
 
     packs = [load_pack(p.strip()) for p in env.get("AZHAI_PACK", "water_can").split(",") if p.strip()]
     today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
-    print(f"{'Resetting' if apply else 'Dry run (add --yes to change anything)'}: tenant '{tenant}', "
+    action = "Resetting" if seed else "Cleaning up"
+    print(f"{action if apply else 'Dry run (add --yes to change anything)'}: tenant '{tenant}', "
           f"packs {', '.join(p.id for p in packs)}")
     pg_services, pg_seeds, sheet_services, sheet_seeds = [], [], [], []
     for pack in packs:
-        day = booking_day(pack, today, wanted) if pack.schedule else today
-        seeds = sample_records(pack, day, tenant)
+        day = booking_day(pack, today, wanted) if pack.schedule and seed else today
+        seeds = sample_records(pack, day, tenant) if seed else []
         kind = env.get("AZHAI_STORAGE") or pack.storage
         if kind == "memory":
             print(f"  {pack.id}: memory storage, nothing to reset (restart the server instead)")
@@ -222,7 +232,7 @@ async def reset(env_file: Path, wanted: Optional[date], apply: bool) -> None:
         if kind == "postgres":
             pg_services.append(pack.service_type)
             pg_seeds += seeds
-        if pack.schedule:
+        if pack.schedule and seed:
             print(f"  {pack.id}: pre-books {day:%A %d %b} 10:00 with the general physician (Ravi Kumar)")
     if pg_services:
         if not env.get("DATABASE_URL"):
@@ -231,19 +241,26 @@ async def reset(env_file: Path, wanted: Optional[date], apply: bool) -> None:
     if sheet_services and env.get("GOOGLE_SHEET_ID"):
         await asyncio.to_thread(sheet_reset, env["GOOGLE_SHEET_ID"], env.get("GOOGLE_SERVICE_ACCOUNT_JSON", ""),
                                 tenant, sheet_services, sheet_seeds, apply)
-    print("Done: the next call is a new caller, with tomorrow 10:00 taken." if apply else
-          "Nothing was changed. Run again with --yes to reset.")
+    if not apply:
+        print("Nothing was changed. Run again with --yes.")
+    elif seed:
+        print("Done: the next call is a new caller, with tomorrow 10:00 taken.")
+    else:
+        print("Done: every demo row is gone. Start the server with --env-file .env for normal use.")
 
 
 def main(argv: Optional[List[str]] = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    m = sub.add_parser("make-env", help="write .env.take-a and .env.take-d from .env")
+    m = sub.add_parser("make-env", help="write the take files (.env.take-a/-d) and simulator files (.env.sim-a/-d)")
     m.add_argument("--from", dest="base", default=".env")
     r = sub.add_parser("reset", help="reset the demo tenant before a take")
     r.add_argument("--env", required=True, help=".env.take-a or .env.take-d")
     r.add_argument("--date", help="pre-book this day instead of tomorrow (YYYY-MM-DD)")
     r.add_argument("--yes", action="store_true", help="really change the data (without it: a dry run)")
+    c = sub.add_parser("clean", help="after recording: delete every demo row (no sample rows)")
+    c.add_argument("--env", required=True, help=".env.take-a or .env.take-d")
+    c.add_argument("--yes", action="store_true", help="really delete (without it: a dry run)")
     args = ap.parse_args(argv)
     if args.cmd == "make-env":
         base = ROOT / args.base
@@ -251,6 +268,8 @@ def main(argv: Optional[List[str]] = None) -> None:
             raise SystemExit(f"{base} not found")
         for path in make_env(base, ROOT):
             print(f"wrote {path.name}")
+    elif args.cmd == "clean":
+        asyncio.run(reset(ROOT / args.env, None, args.yes, seed=False))
     else:
         wanted = date.fromisoformat(args.date) if args.date else None
         asyncio.run(reset(ROOT / args.env, wanted, args.yes))

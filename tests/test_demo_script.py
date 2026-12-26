@@ -27,6 +27,11 @@ def test_make_env_keeps_secrets_and_sets_each_take(tmp_path):
     assert d["AZHAI_PACK"] == "water_can,doctor" and d["AZHAI_MENU_LANGUAGES"].startswith("en-IN")
     assert a["AZHAI_TENANT"] == d["AZHAI_TENANT"] == "demo"
     assert (tmp_path / ".env.take-a").read_text(encoding="utf-8").count("AZHAI_PACK=") == 1
+    assert a.get("AZHAI_SKIP_SIGNATURE", "0") == "0"                  # real calls keep signature checks
+    for name in (".env.sim-a", ".env.sim-d"):                         # simulator practice never texts anyone
+        sim = demo.read_env(tmp_path / name)
+        assert sim["AZHAI_SKIP_SIGNATURE"] == "1" and sim["SMS_ENABLED"] == sim["CALLS_ENABLED"] == "0"
+        assert sim["AZHAI_TENANT"] == "demo"
 
 
 def test_take_files_are_ignored_by_git():
@@ -99,3 +104,26 @@ def test_reset_on_postgres_deletes_only_demo_rows_and_blocks_ten(tmp_path, monke
         await s.stop()
     asyncio.run(run())
     assert calls == []          # no GOOGLE_SHEET_ID: the Sheet is not touched
+
+
+@pytest.mark.skipif(not PG, reason="needs AZHAI_TEST_DATABASE_URL")
+def test_clean_after_recording_removes_every_demo_row_even_on_saturday(tmp_path, monkeypatch):
+    from adapters.storage.postgres import PostgresStorage
+
+    env = tmp_path / ".env.take-d"
+    env.write_text(f"AZHAI_PACK=doctor\nAZHAI_TENANT=demo\nDATABASE_URL={PG}\n", encoding="utf-8")
+    monkeypatch.setattr(demo, "sheet_reset", lambda *a: None)
+    monkeypatch.setattr(demo, "booking_day", lambda *a: (_ for _ in ()).throw(AssertionError("not used")))
+
+    async def run():
+        s = PostgresStorage(PG)
+        await s.start()
+        for rec in demo.sample_records(load_pack("doctor"), date(2027, 1, 5), "demo"):
+            await s.create(rec)
+        await demo.reset(env, None, apply=True, seed=False)
+        assert await s.pool.fetchval("SELECT count(*) FROM requests WHERE tenant_id='demo'") == 0
+        assert await s.reserve("demo:doctor:2027-01-05T10:00|general physician",
+                               "44444444-4444-4444-4444-444444444444")      # 10:00 is free again
+        await s.pool.execute("DELETE FROM slot_reservations WHERE slot_key LIKE 'demo:%'")
+        await s.stop()
+    asyncio.run(run())
