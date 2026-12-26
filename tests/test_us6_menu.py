@@ -163,7 +163,7 @@ def test_twiml_sets_up_both_languages_and_the_keypad(app):
     xml = TestClient(app).post("/voice").text
     assert 'language="ta-IN" dtmfDetection="true"' in xml and "welcomeGreeting" not in xml
     assert ('<Language code="ta-IN" ttsProvider="Google" voice="ta-IN-Chirp3-HD-Aoede" '
-            'transcriptionProvider="Google" speechModel="long" />') in xml
+            'transcriptionProvider="Deepgram" />') in xml               # Twilio's default Deepgram model
     assert ('<Language code="en-IN" ttsProvider="Google" voice="en-IN-Chirp3-HD-Aoede" '
             'transcriptionProvider="Google" speechModel="telephony" />') in xml
 
@@ -278,3 +278,30 @@ def test_a_single_service_line_uses_its_own_language_not_multi(monkeypatch):
         xml = client.post("/voice", data={"From": "+919800000001"}).text
     assert 'language="multi"' not in xml and 'language="ta-IN"' in xml
     assert '<Language code="ta-IN" ttsProvider="Google" voice="ta-IN-Chirp3-HD-Aoede" transcriptionProvider="Deepgram" />' in xml
+
+
+def test_hindi_is_heard_by_deepgram_nova_3():
+    from core.languages import twiml_language_elements
+    xml = twiml_language_elements(["hi-IN"], {}, {})
+    assert ('<Language code="hi-IN" ttsProvider="Google" voice="hi-IN-Chirp3-HD-Aoede" '
+            'transcriptionProvider="Deepgram" speechModel="nova-3-general" />') in xml
+
+
+def test_english_first_for_the_judges_line(monkeypatch):
+    # The judging server lists English first: an English-speaking judge hears English before any Tamil.
+    monkeypatch.setenv("AZHAI_PACK", "water_can,doctor")
+    monkeypatch.setenv("AZHAI_STORAGE", "memory")
+    monkeypatch.setenv("AZHAI_MENU_LANGUAGES", "en-IN,ta-IN,hi-IN")
+    llm = ScriptedLLM(["சரி, 2 கேன். ஆர்டர் எந்த பெயரில்?"])
+    monkeypatch.setattr(core_app, "make_llm", lambda settings: llm)
+    app = core_app.create_app()
+    xml = TestClient(app).post("/voice").text
+    assert 'language="en-IN" dtmfDetection="true"' in xml
+    with TestClient(app) as client, client.websocket_connect("/ws") as ws:
+        ws.send_text(json.dumps({"type": "setup", "callSid": "CA9", "from": "+919800000009"}))
+        first = [json.loads(ws.receive_text()) for _ in range(3)]
+        assert [m["lang"] for m in first] == ["en-IN", "ta-IN", "hi-IN"]
+        assert "press 1" in first[0]["token"] and "2" in first[1]["token"] and "3" in first[2]["token"]
+        ws.send_text(json.dumps({"type": "prompt", "voicePrompt": "தமிழ்", "last": True}))   # a Tamil caller
+        switch = json.loads(ws.receive_text())
+        assert switch == {"type": "language", "ttsLanguage": "ta-IN", "transcriptionLanguage": "ta-IN"}

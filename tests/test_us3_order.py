@@ -248,5 +248,18 @@ def test_acknowledgements_in_every_language():
     from core.turn_loop import ack_for
     from core.llm import ToolCall
     assert ack_for("ta-IN", [ToolCall("1", "collect_slots", {})]) == "சரிங்க."
-    assert ack_for("hi-IN", [ToolCall("1", "find_free_slots", {})]) == "एक पल, देखती हूँ।"
+    assert ack_for("hi-IN", [ToolCall("1", "find_free_slots", {})]) == "एक मिनट, चेक करती हूँ।"
     assert ack_for("en-IN", [ToolCall("1", "collect_slots", {}), ToolCall("2", "create_request", {})]) == "Okay, one moment."
+
+
+def test_hindi_is_everyday_hinglish_not_textbook_hindi():
+    from pathlib import Path
+    from core import menu, silence
+    from core.turn_loop import ACK, APOLOGY, ENGINE_RULES
+    assert "everyday Hinglish" in ENGINE_RULES and "never the formal words" in ENGINE_RULES
+    spoken = [*menu.TEXT["hi"].values(), *silence.TEXT["hi"].values(), *ACK["hi"].values(), APOLOGY["hi"]]
+    for pack in ("water_can", "puncture", "doctor", "car_service"):
+        lines = Path(f"packs/{pack}/manifest.yaml").read_text(encoding="utf-8").splitlines()
+        spoken += [line for line in lines if "hi-IN:" in line]
+    for formal in ("कृपया", "धन्यवाद", "विशेषज्ञ", "संख्या", "उपलब्ध", "समाप्त", "सहायक", "रद्द"):
+        assert not [s for s in spoken if formal in s], formal

@@ -57,13 +57,15 @@ class Outbox:
         self.dead: List[Dict[str, Any]] = []
         self._seen: set = set()
 
-    async def enqueue(self, req: Dict[str, Any]) -> None:
+    async def enqueue(self, req: Dict[str, Any]) -> bool:
+        """Add a job; False when its request_id is already here (idempotent, like the Postgres outbox)."""
         rid = req.get("request_id")
         if rid and (rid in self._seen):
-            return                                         # idempotent on request_id, like the Postgres outbox
+            return False
         if rid:
             self._seen.add(rid)
         self.items.append({"req": req, "attempts": 0, "due": 0.0, "done": []})
+        return True
 
     def take_due(self, now: Optional[float] = None) -> List[Dict[str, Any]]:
         now = time.monotonic() if now is None else now
@@ -150,8 +152,10 @@ class PostgresOutbox:
         return (req["request_id"], req.get("tenant_id"), req["service_type"],
                 json.dumps(req, ensure_ascii=False, default=str))
 
-    async def enqueue(self, req: Dict[str, Any], con: Any = None) -> None:
-        await (con or self.pool).execute(INSERT, *self.args(req))
+    async def enqueue(self, req: Dict[str, Any], con: Any = None) -> bool:
+        """Add a job; False when its request_id is already in the outbox (ON CONFLICT DO NOTHING)."""
+        status = await (con or self.pool).execute(INSERT, *self.args(req))
+        return str(status).strip().endswith(" 1")           # "INSERT 0 1" added, "INSERT 0 0" already there
 
     async def claim(self, service_type: Optional[str] = None, now: Optional[float] = None,
                     tenant_id: Optional[str] = None, limit: int = 1) -> List[Dict[str, Any]]:

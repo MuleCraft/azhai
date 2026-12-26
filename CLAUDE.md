@@ -130,8 +130,9 @@ That slice is also the hackathon demo and the callable judge number.
   `multi` not to cover Tamil. So the menu (core/menu.py) asks the caller to pick a language
   (keypad or voice) and switches with a ConversationRelay `language` message, and a single-service
   line uses its own `AZHAI_DEFAULT_LOCALE`, never `multi`. Providers, models and voices per language
-  are in core/languages.py; real calls showed Deepgram `nova-3` hears Tamil far better
-  (`AZHAI_STT=ta-IN=Deepgram`) and Google `telephony` suits English.
+  are in core/languages.py. Defaults from real calls: Deepgram for Tamil (Google `long` went silent),
+  Deepgram `nova-3-general` for Hindi (Google `long` dropped whole answers; Nova-3 handles Hinglish),
+  Google `telephony` for English. `AZHAI_STT` overrides them per language to compare.
 - Tamil speech recognition writes English words as they sound, in Tamil letters ("வெண்ணஸ்டே" for
   Wednesday). The engine rules teach the model to read days and times by sound; each pack's
   prompt.md lists its own such words (core/ names no service words).
@@ -139,6 +140,11 @@ That slice is also the hackathon demo and the callable judge number.
   `?rebook=…&pack=…` as part of it; the booking is passed to the WebSocket as ConversationRelay
   `<Parameter>`s (`customParameters` in setup). The call only goes ahead if the booking is still
   cancelled and belongs to the number answering. Outbound calls are log-only unless `CALLS_ENABLED=1`.
+- Every `<Connect>` has `action=/relay-ended`. A session that ends `failed` because speech recognition
+  failed (Twilio says e.g. "Deepgram connection attempt timed out") is reconnected ONCE with Google
+  recognition; the saved session carries on after a short "the line broke up" line. Anything else hangs up.
+- Calls we place (call_me.py, the rebook callback) use Twilio answering-machine detection: /voice hangs up
+  on `AnsweredBy` machine_*/fax ("unknown" goes ahead). `call_me.py --no-voicemail-check` for the video.
 - Status sync (core/rebook.py, `watches()`): runs for EVERY slot pack with a Sheet view, rebook on or off.
   Sheet -> record copies any status the pack knows (staff work in the Sheet), so a cancel frees the slot and
   a status call hears what the shop set. Record -> Sheet copies only a cancel. A cancel is final: putting it

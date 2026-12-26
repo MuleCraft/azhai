@@ -1,7 +1,7 @@
 """CallbackAdapter: Azhai calls the customer back (Twilio Calls API), e.g. after the shop cancels a booking.
 
 Runs from the outbox, never on a call path. Twilio fetches /voice?rebook=<request_id>&pack=<pack id>
-when the customer answers, and the conversation starts there. With CALLS_ENABLED=0 (the default)
+when the customer answers, and the conversation starts there; a voicemail is detected and hung up on. With CALLS_ENABLED=0 (the default)
 the call is only logged, so local tests never ring anyone or spend credit.
 """
 from __future__ import annotations
@@ -44,7 +44,10 @@ class CallbackAdapter:
         try:
             async with httpx.AsyncClient(timeout=15, transport=self.transport) as client:
                 resp = await client.post(url, auth=(self.sid, self.token), data={
-                    "To": to, "From": self.from_number, "Url": self.voice_url(booking), "Method": "POST"})
+                    "To": to, "From": self.from_number, "Url": self.voice_url(booking), "Method": "POST",
+                    # Voicemail: /voice hangs up at once (the SMS already went out), no minutes spent talking
+                    # to a recording. 8 s at most to decide; a real "hello" is usually known in 2-3 s.
+                    "MachineDetection": "Enable", "MachineDetectionTimeout": "8"})
         except httpx.HTTPError as e:
             return FulfillmentResult(ok=False, error=str(e))
         if 200 <= resp.status_code < 300:

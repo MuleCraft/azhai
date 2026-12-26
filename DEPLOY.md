@@ -104,6 +104,7 @@ Lines that must be different on the server:
 | `REDIS_URL` | leave empty: the compose file sets it |
 | `SMS_ENABLED` / `CALLS_ENABLED` | `1` / `1` for real SMS and follow-up calls |
 | `AZHAI_OWNER_PHONES` | the number that should get the owner alerts |
+| `AZHAI_MENU_LANGUAGES` | `en-IN,ta-IN,hi-IN` for the judging line: the hackathon judges hear English first (key 1); Tamil and Hindi callers still pick theirs by voice or keypad |
 
 The Google key as one line: on your **PC**, in PowerShell, this copies it to the clipboard (it is
 never shown on screen); then paste it after `GOOGLE_SERVICE_ACCOUNT_JSON=` in the server's `.env`:
@@ -141,6 +142,10 @@ longer needed.
 - [ ] **Anthropic** credit enough, and the API key will not be rotated or deleted before 16 Feb.
 - [ ] **Supabase** project not on a plan that pauses for inactivity during judging (check the dashboard).
 - [ ] One test call in each language (Tamil, English, Hindi) and one booking that reaches the Sheet.
+- [ ] **SMS to US phones (the judges):** a US local number (+1 559…) can only text US phones after
+      **A2P 10DLC registration** (Twilio console → Messaging → Regulatory compliance); unregistered,
+      every message is blocked with error 30034 and still charged. Register in time, or say in the
+      Devpost text that the SMS confirmation is shown for Indian numbers and in the Sheet.
 - [ ] Nobody runs the app from a PC with the same number at the same time.
 - [ ] **Memory (512 MB droplet):** during a test call, `free -h` shows memory left over and
       `docker stats --no-stream` shows azhai well under 512 MB. Little swap in use is fine; if swap

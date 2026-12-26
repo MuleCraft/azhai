@@ -6,15 +6,15 @@ locales: [en-IN, ta-IN, hi-IN]
 greeting:
   en-IN: "Hello, this is Arogya Family Clinic. I can book you with our general physician or a specialist. Which doctor would you like to see?"
   ta-IN: "வணக்கம், இது ஆரோக்யா குடும்ப மருத்துவமனை. பொது மருத்துவர் அல்லது சிறப்பு மருத்துவரிடம் நேரம் பதிவு செய்யலாம். எந்த டாக்டரைப் பார்க்க வேண்டும்?"
-  hi-IN: "नमस्ते, यह आरोग्य फ़ैमिली क्लिनिक है। मैं जनरल फ़िज़िशियन या किसी विशेषज्ञ के साथ समय बुक कर सकती हूँ। आप किस डॉक्टर से मिलना चाहेंगे?"
+  hi-IN: "नमस्ते, आरोग्य फ़ैमिली क्लिनिक से बोल रही हूँ। जनरल फ़िज़िशियन या किसी स्पेशलिस्ट के साथ अपॉइंटमेंट बुक कर सकती हूँ। बताइए, किस डॉक्टर से मिलना है?"
 
 greeting_returning:
   en-IN: "Hello, this is Arogya Family Clinic. Is the appointment for {{patient_name}} again?"
   ta-IN: "வணக்கம், இது ஆரோக்யா குடும்ப மருத்துவமனை. இந்த முறையும் {{patient_name}} அவர்களுக்கா நேரம் வேண்டும்?"
-  hi-IN: "नमस्ते, यह आरोग्य फ़ैमिली क्लिनिक है। क्या इस बार भी {{patient_name}} के लिए समय चाहिए?"
+  hi-IN: "नमस्ते, आरोग्य फ़ैमिली क्लिनिक से बोल रही हूँ। इस बार भी {{patient_name}} के लिए अपॉइंटमेंट चाहिए?"
 
 menu:
-  name: { en-IN: "a doctor appointment", ta-IN: "டாக்டர் அப்பாயின்ட்மென்ட்", hi-IN: "डॉक्टर से मिलने का समय" }
+  name: { en-IN: "a doctor appointment", ta-IN: "டாக்டர் அப்பாயின்ட்மென்ட்", hi-IN: "डॉक्टर का अपॉइंटमेंट" }
   keywords: [doctor, appointment, clinic, hospital, cardiologist, heart doctor, ortho, orthopaedic, paediatrician, child doctor, skin doctor, gynaecologist,
              டாக்டர், மருத்துவர், அப்பாயின்ட்மென்ட், கிளினிக், இதய டாக்டர், எலும்பு டாக்டர், குழந்தை டாக்டர், தோல் டாக்டர், डॉक्टर, क्लिनिक]
   description: "book a visit with a doctor at the clinic: general physician or a specialist (heart, bones, children, women's health, skin)"
@@ -86,7 +86,7 @@ schedule:
 confirmation_sms:
   en-IN: "Arogya Clinic: {{specialty}} appointment for {{patient_name}} on {{appointment_date}} at {{appointment_time}}. Ref {{ref}}. Please come 10 minutes early."
   ta-IN: "ஆரோக்யா மருத்துவமனை: {{patient_name}} அவர்களுக்கு {{specialty}} நேரம் {{appointment_date}} அன்று {{appointment_time}} மணிக்கு. எண் {{ref}}. 10 நிமிடம் முன்னதாக வரவும்."
-  hi-IN: "आरोग्य क्लिनिक: {{patient_name}} का {{specialty}} समय {{appointment_date}} को {{appointment_time}} बजे। संख्या {{ref}}। कृपया 10 मिनट पहले आएँ।"
+  hi-IN: "आरोग्य क्लिनिक: {{patient_name}} का {{specialty}} अपॉइंटमेंट {{appointment_date}} को {{appointment_time}} बजे। बुकिंग नंबर {{ref}}। 10 मिनट पहले आ जाइए।"
 
 # Alert to the shop/clinic (number from AZHAI_OWNER_PHONES, never in the repo). English, like the stored data.
 owner_sms: "New booking {{ref}}: {{patient_name}}, {{specialty}}, {{appointment_date}} {{appointment_time}}. Caller {{caller}}."
@@ -101,8 +101,8 @@ rebook:
   sms:
     en-IN: "Arogya Clinic: sorry, your {{specialty}} appointment {{ref}} on {{date}} at {{time}} had to be cancelled. We will call you to book a new time."
     ta-IN: "ஆரோக்யா மருத்துவமனை: மன்னிக்கவும், {{date}} {{time}} அன்று உங்கள் {{specialty}} நேரம் ({{ref}}) ரத்து செய்யப்பட்டது. புதிய நேரம் பதிவு செய்ய நாங்கள் அழைப்போம்."
-    hi-IN: "आरोग्य क्लिनिक: माफ़ कीजिए, {{date}} {{time}} का आपका {{specialty}} अपॉइंटमेंट ({{ref}}) रद्द करना पड़ा। नया समय बुक करने के लिए हम आपको कॉल करेंगे।"
+    hi-IN: "आरोग्य क्लिनिक: सॉरी, {{date}} {{time}} का आपका {{specialty}} अपॉइंटमेंट ({{ref}}) कैंसल करना पड़ा। नया टाइम बुक करने के लिए हम आपको कॉल करेंगे।"
   greeting:
     en-IN: "Hello {{patient_name}}, this is the AI assistant of Arogya Family Clinic. I'm sorry, the clinic had to cancel your appointment. Would you like me to book the nearest free time?"
     ta-IN: "வணக்கம் {{patient_name}}, நான் ஆரோக்யா குடும்ப மருத்துவமனையோட AI அசிஸ்டன்ட் பேசுறேன். மன்னிக்கணும், உங்க அப்பாயின்ட்மென்ட்டை கிளினிக் கேன்சல் பண்ண வேண்டியதாயிடுச்சு. பக்கத்துல ஃப்ரீயா இருக்கிற டைம்ல புக் பண்ணட்டுமா?"
-    hi-IN: "नमस्ते {{patient_name}}, मैं आरोग्य फ़ैमिली क्लिनिक की AI असिस्टेंट बोल रही हूँ। माफ़ कीजिए, क्लिनिक को आपका अपॉइंटमेंट कैंसल करना पड़ा। क्या मैं सबसे नज़दीकी खाली समय बुक कर दूँ?"
+    hi-IN: "नमस्ते {{patient_name}} जी, आरोग्य फ़ैमिली क्लिनिक की AI असिस्टेंट बोल रही हूँ। सॉरी, क्लिनिक को आपका अपॉइंटमेंट कैंसल करना पड़ा। सबसे पास वाला फ़्री टाइम बुक कर दूँ?"

@@ -81,7 +81,7 @@ In the Twilio console, point your number's voice webhook (HTTP POST) at `https:/
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | Any OpenAI-compatible model; for Claude `https://api.anthropic.com/v1` and `claude-haiku-5-5` |
 | `AZHAI_PACK` | One service, or several (`water_can,puncture,doctor,car_service`) for the language + service menu |
 | `AZHAI_MENU_LANGUAGES` | `ta-IN,en-IN` (add `hi-IN` for Hindi) |
-| `AZHAI_STT`, `AZHAI_VOICES` | Speech recognition and voice per language, e.g. `ta-IN=Deepgram` (recommended for Tamil) |
+| `AZHAI_STT`, `AZHAI_VOICES` | Speech recognition and voice per language, to compare on real calls; defaults: Deepgram for Tamil and Hindi, Google for English |
 | `GOOGLE_SHEET_ID`, `GOOGLE_SERVICE_ACCOUNT_JSON` | The shop's Sheet (share it with the service account's email as Editor) |
 | `DATABASE_URL` | Postgres for appointments and the outbox (Supabase: the pooler address) |
 | `REDIS_URL` | Call sessions (empty = in memory, one worker) |
